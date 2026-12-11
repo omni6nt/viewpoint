@@ -1,6 +1,7 @@
 import { createPublicClient, http, formatUnits, isAddress } from 'viem'
 import { mainnet } from 'viem/chains'
 import { TNSClient } from '@samoris/tns-sdk'
+import { calculatePersonalRewards } from './trustBondingMath.js'
 
 function withTimeout(promise, ms, label) {
   return Promise.race([
@@ -145,58 +146,129 @@ export function isValidWalletAddress(address) {
   return isAddress(address)
 }
 
-async function readWalletEpochData(address, epoch) {
-  const [personalUtilizationRaw, maxPotentialRaw, hasClaimed, lockedRaw, bondedWeightRaw, userApyRaw, claimableRaw] = await Promise.all([
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'getPersonalUtilizationRatio', args: [address, BigInt(epoch)] }),
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'userEligibleRewardsForEpoch', args: [address, BigInt(epoch)] }),
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'hasClaimedRewardsForEpoch', args: [address, BigInt(epoch)] }),
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'locked', args: [address] }),
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'balanceOf', args: [address] }),
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'getUserApy', args: [address] }),
-    client.readContract({ address: TRUST_BONDING_ADDRESS, abi: TRUST_BONDING_ABI, functionName: 'getUserCurrentClaimableRewards', args: [address] }),
+async function readWalletEpochData(address, epoch, blockNumber) {
+  const read = (functionName, args = []) =>
+    client.readContract({
+      address: TRUST_BONDING_ADDRESS,
+      abi: TRUST_BONDING_ABI,
+      functionName,
+      args,
+      blockNumber,
+    })
+
+  const epochNumber = BigInt(epoch)
+
+  const [
+    personalUtilizationRaw,
+    maxPotentialRaw,
+    hasClaimed,
+    lockedRaw,
+    bondedWeightRaw,
+    userApyRaw,
+    claimableRaw,
+    totalBondedBalanceRaw,
+  ] = await Promise.all([
+    read('getPersonalUtilizationRatio', [address, epochNumber]),
+    read('userEligibleRewardsForEpoch', [address, epochNumber]),
+    read('hasClaimedRewardsForEpoch', [address, epochNumber]),
+    read('locked', [address]),
+    read('balanceOf', [address]),
+    read('getUserApy', [address]),
+    read('getUserCurrentClaimableRewards', [address]),
+    read('totalBondedBalance'),
   ])
 
-  const personalUtilizationPercent = Number(personalUtilizationRaw) / 100
-  const maxPotentialReward = Number(formatUnits(maxPotentialRaw, 18))
-  const actualReward = maxPotentialReward * (personalUtilizationPercent / 100)
-  const lockedAmount = Number(formatUnits(lockedRaw.amount < 0n ? -lockedRaw.amount : lockedRaw.amount, 18))
-  const lockEndTimestamp = Number(lockedRaw.end) * 1000
-  const bondedWeight = Number(formatUnits(bondedWeightRaw, 18))
+  const actualRewardRaw = calculatePersonalRewards(
+    maxPotentialRaw,
+    personalUtilizationRaw
+  )
+
+  const lockedAmountRaw =
+    lockedRaw.amount > 0n ? lockedRaw.amount : 0n
+
   const [userCurrentApyRaw, userMaxApyRaw] = userApyRaw
-  const claimableNow = Number(formatUnits(claimableRaw, 18))
+
+  const networkSharePercent =
+    totalBondedBalanceRaw > 0n
+      ? Number(formatUnits(
+          bondedWeightRaw * 100000000n / totalBondedBalanceRaw,
+          6
+        ))
+      : 0
 
   return {
-    epochUsed: epoch,
-    personalUtilizationPercent,
-    maxPotentialReward,
-    actualReward,
+    epochUsed: Number(epochNumber),
+    blockNumber: blockNumber.toString(),
+
+    personalUtilizationPercent:
+      Number(personalUtilizationRaw) / 100,
+
+    maxPotentialReward:
+      Number(formatUnits(maxPotentialRaw, 18)),
+
+    actualReward:
+      Number(formatUnits(actualRewardRaw, 18)),
+
     hasClaimed,
-    lockedAmount,
-    lockEndTimestamp,
-    bondedWeight,
-    userCurrentApyPercent: Number(userCurrentApyRaw) / 100,
-    userMaxApyPercent: Number(userMaxApyRaw) / 100,
-    claimableNow,
+
+    lockedAmount:
+      Number(formatUnits(lockedAmountRaw, 18)),
+
+    lockEndTimestamp:
+      Number(lockedRaw.end) * 1000,
+
+    bondedWeight:
+      Number(formatUnits(bondedWeightRaw, 18)),
+
+    networkSharePercent,
+
+    userCurrentApyPercent:
+      Number(userCurrentApyRaw) / 100,
+
+    userMaxApyPercent:
+      Number(userMaxApyRaw) / 100,
+
+    claimableNow:
+      Number(formatUnits(claimableRaw, 18)),
+
+    raw: {
+      eligibleRewards: maxPotentialRaw.toString(),
+      calculatedRewards: actualRewardRaw.toString(),
+      personalUtilization: personalUtilizationRaw.toString(),
+      lockedAmount: lockedAmountRaw.toString(),
+      claimableNow: claimableRaw.toString(),
+    },
   }
 }
 
-// Tries the live, in-progress epoch first so the reward can genuinely update as utilization changes.
-// Falls back to the last completed epoch only if the live epoch reverts OR returns exactly 0
-// (0 means "not computed yet," not "you earned nothing").
+// Read the current wallet position from one consistent block.
+// A successful zero reward is valid data, not a failed request.
 export async function fetchWalletRewardData(address, currentEpoch) {
-  let data = null
+  const blockNumber = await client.getBlockNumber({
+    cacheTime: 0,
+  })
 
-  try {
-    data = await readWalletEpochData(address, currentEpoch)
-  } catch (err) {
-    console.warn(`Live epoch ${currentEpoch} unavailable for wallet data, falling back`, err)
+  const verifiedEpoch = await client.readContract({
+    address: TRUST_BONDING_ADDRESS,
+    abi: TRUST_BONDING_ABI,
+    functionName: 'currentEpoch',
+    blockNumber,
+  })
+
+  if (
+    currentEpoch !== undefined &&
+    verifiedEpoch !== BigInt(currentEpoch)
+  ) {
+    throw new Error(
+      'A new epoch has started. Refresh the dashboard and try again.'
+    )
   }
 
-  if (!data || data.maxPotentialReward === 0) {
-    data = await readWalletEpochData(address, currentEpoch - 1)
-  }
-
-  return data
+  return readWalletEpochData(
+    address,
+    verifiedEpoch,
+    blockNumber
+  )
 }
 
 // Hypothetical projection for someone who hasn't staked yet — built entirely from verified real mechanics

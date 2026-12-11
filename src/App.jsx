@@ -183,7 +183,6 @@ function App() {
       })
       .then((data) => {
         setWalletData(data)
-        setPersonalUtilization(Math.min(100, Math.max(0, data.personalUtilizationPercent)))
         setLoadingWallet(false)
         setRecentWallets(saveRecentWallet(rawInput))
       })
@@ -507,7 +506,6 @@ function App() {
                   value={personalUtilization}
                   onChange={(e) => {
                     setPersonalUtilization(Number(e.target.value))
-                    setWalletData(null)
                   }}
                 />
                 <div className="range-labels">
@@ -661,6 +659,7 @@ function App() {
                       {walletData.epochUsed === liveData.currentEpoch ? '(live)' : '(completed)'}
                     </span>
                     <strong>{resolvedAddress ? shortenAddress(resolvedAddress) : walletInput}</strong>
+                    <span>Snapshot block: {walletData.blockNumber}</span>
                   </div>
                   <button className="clear-button" onClick={handleClearWallet}>
                     Clear
@@ -686,7 +685,7 @@ function App() {
                     </span>
                     <strong>
                       <AnimatedNumber
-                        value={liveData.totalBondedBalance > 0 ? (walletData.bondedWeight / liveData.totalBondedBalance) * 100 : 0}
+                        value={walletData.networkSharePercent}
                         decimals={4}
                         suffix="%"
                       />
@@ -721,11 +720,27 @@ function App() {
                     </strong>
                   </div>
                   <div className="wallet-stat highlight">
-                    <span>Earned TRUST (this epoch)</span>
+                    <span>
+                      Estimated epoch reward
+                      <InfoTip text="Calculated using the current epoch's available data. This amount may change before the epoch ends and is not a confirmed reward payment." />
+                    </span>
                     <strong>
                       <AnimatedNumber value={walletData.actualReward} decimals={2} suffix=" TRUST" />
                     </strong>
                   </div>
+                  <div className="wallet-stat">
+                  <span>
+                    Outstanding reward entitlement
+                    <InfoTip text="The contract-reported outstanding reward for the previous epoch. Actual claiming remains subject to protocol conditions." />
+                  </span>
+                  <strong>
+                    <AnimatedNumber
+                      value={walletData.claimableNow}
+                      decimals={4}
+                      suffix=" TRUST"
+                    />
+                  </strong>
+                </div>
                 </div>
               </div>
             )}
