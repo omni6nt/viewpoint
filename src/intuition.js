@@ -35,6 +35,10 @@ export const TRUST_BONDING_ADDRESS = '0x635bBD1367B66E7B16a21D6E5A63C812fFC00617
 export const MAXTIME_SECONDS = 63072000 // confirmed live: 2 years, NOT 4
 
 export const TRUST_BONDING_ABI = [
+  { name: 'epochLength', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'totalLocked', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'systemUtilizationLowerBound', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'personalUtilizationLowerBound', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'currentEpoch', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'epochsPerYear', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'totalBondedBalance', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
@@ -52,93 +56,120 @@ export const TRUST_BONDING_ABI = [
 ]
 
 export async function fetchLiveNetworkData() {
-  const currentEpoch = await client.readContract({
-    address: TRUST_BONDING_ADDRESS,
-    abi: TRUST_BONDING_ABI,
-    functionName: 'currentEpoch',
+  const blockNumber = await client.getBlockNumber({
+    cacheTime: 0,
   })
 
-  const epochsPerYear = await client.readContract({
-    address: TRUST_BONDING_ADDRESS,
-    abi: TRUST_BONDING_ABI,
-    functionName: 'epochsPerYear',
-  })
-
-  const totalBondedBalanceRaw = await client.readContract({
-    address: TRUST_BONDING_ADDRESS,
-    abi: TRUST_BONDING_ABI,
-    functionName: 'totalBondedBalance',
-  })
-
-  const [currentApyRaw, maxApyRaw] = await client.readContract({
-    address: TRUST_BONDING_ADDRESS,
-    abi: TRUST_BONDING_ABI,
-    functionName: 'getSystemApy',
-  })
-
-  const epochEndRaw = await client.readContract({
-    address: TRUST_BONDING_ADDRESS,
-    abi: TRUST_BONDING_ABI,
-    functionName: 'epochTimestampEnd',
-    args: [currentEpoch],
-  })
-
-  let systemUtilizationRaw
-  let utilizationEpochUsed = currentEpoch
-  try {
-    systemUtilizationRaw = await client.readContract({
+  const read = (functionName, args = []) =>
+    client.readContract({
       address: TRUST_BONDING_ADDRESS,
       abi: TRUST_BONDING_ABI,
-      functionName: 'getSystemUtilizationRatio',
-      args: [currentEpoch],
+      functionName,
+      args,
+      blockNumber,
     })
-  } catch {
-    utilizationEpochUsed = currentEpoch - 1n
-    systemUtilizationRaw = await client.readContract({
-      address: TRUST_BONDING_ADDRESS,
-      abi: TRUST_BONDING_ABI,
-      functionName: 'getSystemUtilizationRatio',
-      args: [currentEpoch - 1n],
-    })
-  }
 
-  const emissionsForEpochRaw = await client.readContract({
-    address: TRUST_BONDING_ADDRESS,
-    abi: TRUST_BONDING_ABI,
-    functionName: 'emissionsForEpoch',
-    args: [currentEpoch],
-  })
+  const currentEpoch = await read('currentEpoch')
+
+  const [
+    block,
+    epochLengthRaw,
+    epochsPerYear,
+    totalLockedRaw,
+    totalBondedBalanceRaw,
+    systemFloorRaw,
+    personalFloorRaw,
+    systemApyRaw,
+    epochEndRaw,
+    systemUtilizationRaw,
+    emissionsForEpochRaw,
+  ] = await Promise.all([
+    client.getBlock({ blockNumber }),
+    read('epochLength'),
+    read('epochsPerYear'),
+    read('totalLocked'),
+    read('totalBondedBalance'),
+    read('systemUtilizationLowerBound'),
+    read('personalUtilizationLowerBound'),
+    read('getSystemApy'),
+    read('epochTimestampEnd', [currentEpoch]),
+    read('getSystemUtilizationRatio', [currentEpoch]),
+    read('emissionsForEpoch', [currentEpoch]),
+  ])
+
+  const [currentApyRaw, maxApyRaw] = systemApyRaw
 
   return {
+    blockNumber: blockNumber.toString(),
+    blockTimestamp: Number(block.timestamp) * 1000,
+    fetchedAt: Date.now(),
+
     currentEpoch: Number(currentEpoch),
+    epochLengthSeconds: Number(epochLengthRaw),
     epochsPerYear: Number(epochsPerYear),
-    totalBondedBalance: Number(formatUnits(totalBondedBalanceRaw, 18)),
-    systemUtilizationPercent: Number(systemUtilizationRaw) / 100,
-    utilizationEpochUsed: Number(utilizationEpochUsed),
+
+    totalLocked:
+      Number(formatUnits(totalLockedRaw, 18)),
+
+    totalBondedBalance:
+      Number(formatUnits(totalBondedBalanceRaw, 18)),
+
+    systemUtilizationFloorPercent:
+      Number(systemFloorRaw) / 100,
+
+    personalUtilizationFloorPercent:
+      Number(personalFloorRaw) / 100,
+
+    systemUtilizationPercent:
+      Number(systemUtilizationRaw) / 100,
+
+    utilizationEpochUsed: Number(currentEpoch),
+
     currentApyPercent: Number(currentApyRaw) / 100,
     maxApyPercent: Number(maxApyRaw) / 100,
+
     epochEndTimestamp: Number(epochEndRaw) * 1000,
-    derivedEpochEmissions: Number(formatUnits(emissionsForEpochRaw, 18)),
+
+    derivedEpochEmissions:
+      Number(formatUnits(emissionsForEpochRaw, 18)),
+
+    raw: {
+      totalLocked: totalLockedRaw.toString(),
+      totalBondedBalance: totalBondedBalanceRaw.toString(),
+      systemUtilization: systemUtilizationRaw.toString(),
+      systemUtilizationFloor: systemFloorRaw.toString(),
+      personalUtilizationFloor: personalFloorRaw.toString(),
+      adjustedEmissions: emissionsForEpochRaw.toString(),
+      epochLength: epochLengthRaw.toString(),
+    },
   }
 }
 
-export async function fetchUtilizationForEpoch(epoch) {
+export async function fetchUtilizationForEpoch(epoch, blockNumber) {
   const raw = await client.readContract({
     address: TRUST_BONDING_ADDRESS,
     abi: TRUST_BONDING_ABI,
     functionName: 'getSystemUtilizationRatio',
     args: [BigInt(epoch)],
+    blockNumber: blockNumber === undefined
+      ? undefined
+      : BigInt(blockNumber),
   })
+
   return Number(raw) / 100
 }
 
-export async function fetchEmissionsForEpoch(epoch) {
+export async function fetchEmissionsForEpoch(epoch, blockNumber) {
   const raw = await client.readContract({
     address: TRUST_BONDING_ADDRESS,
     abi: TRUST_BONDING_ABI,
     functionName: 'emissionsForEpoch',
     args: [BigInt(epoch)],
+    blockNumber: blockNumber === undefined
+      ? undefined
+      : BigInt(blockNumber),
   })
+
   return Number(formatUnits(raw, 18))
 }
 
