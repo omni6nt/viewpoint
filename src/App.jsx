@@ -12,6 +12,7 @@ import { AnimatedNumber } from "./AnimatedNumber";
 import { ProgressRing } from "./ProgressRing";
 import "./App.css";
 import { UtilizationAssistant } from "./UtilizationAssistant.jsx";
+import { ClaimIntelligence, EpochExplorer } from "./RewardIntelligence.jsx";
 import { isValidLockAmount } from "./lockProjection.js";
 
 const LOCK_OPTIONS = [
@@ -348,7 +349,6 @@ function App() {
           >
             <span className="nav-icon">⌁</span>
             <span>Analytics</span>
-            <span className="nav-badge">Soon</span>
           </a>
         </nav>
 
@@ -1096,7 +1096,17 @@ function App() {
             )}
 
             {walletData && !walletError && liveData && resolvedAddress && (
-              <UtilizationAssistant
+              <>
+                <ClaimIntelligence
+                  key={"claim:" + resolvedAddress + ":" + walletData.epochUsed + ":" + walletData.blockNumber}
+                  address={resolvedAddress}
+                  epochUsed={walletData.epochUsed}
+                  blockNumber={walletData.blockNumber}
+                  currentEpoch={liveData.currentEpoch}
+                  networkIsStale={networkIsStale}
+                  now={now}
+                />
+                <UtilizationAssistant
                 key={resolvedAddress + ":" + walletData.epochUsed + ":" + walletData.blockNumber}
                 address={resolvedAddress}
                 epochUsed={walletData.epochUsed}
@@ -1104,34 +1114,12 @@ function App() {
                 currentEpoch={liveData.currentEpoch}
                 networkIsStale={networkIsStale}
               />
+              </>
             )}
           </div>
 
           <div className="dashboard-card analytics-card" id="analytics">
-            <div className="analytics-content">
-              <div>
-                <span className="section-label">COMING NEXT</span>
-                <h2>TrustBonding Analytics</h2>
-                <p>
-                  Move beyond projections. Explore historical epochs, emissions,
-                  utilization and your rewards over time.
-                </p>
-              </div>
-              <div className="analytics-preview">
-                <div className="mini-chart">
-                  <span style={{ height: "35%" }}></span>
-                  <span style={{ height: "52%" }}></span>
-                  <span style={{ height: "44%" }}></span>
-                  <span style={{ height: "68%" }}></span>
-                  <span style={{ height: "58%" }}></span>
-                  <span style={{ height: "82%" }}></span>
-                  <span style={{ height: "74%" }}></span>
-                </div>
-                <span className="analytics-soon">
-                  Historical epoch explorer
-                </span>
-              </div>
-            </div>
+            <EpochExplorer liveData={liveData} networkIsStale={networkIsStale} />
           </div>
         </section>
 
