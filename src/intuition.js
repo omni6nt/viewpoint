@@ -35,6 +35,13 @@ export const TRUST_BONDING_ADDRESS = '0x635bBD1367B66E7B16a21D6E5A63C812fFC00617
 export const MAXTIME_SECONDS = 63072000 // confirmed live: 2 years, NOT 4
 
 export const TRUST_BONDING_ABI = [
+  {
+    name: 'totalBondedBalanceAtEpochEnd',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [{ type: 'uint256' }],
+    outputs: [{ type: 'uint256' }],
+  },
   { name: 'epochLength', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'totalLocked', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'systemUtilizationLowerBound', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
@@ -77,6 +84,7 @@ export async function fetchLiveNetworkData() {
     epochsPerYear,
     totalLockedRaw,
     totalBondedBalanceRaw,
+    totalBondedBalanceAtEpochEndRaw,
     systemFloorRaw,
     personalFloorRaw,
     systemApyRaw,
@@ -89,6 +97,7 @@ export async function fetchLiveNetworkData() {
     read('epochsPerYear'),
     read('totalLocked'),
     read('totalBondedBalance'),
+    read('totalBondedBalanceAtEpochEnd', [currentEpoch]),
     read('systemUtilizationLowerBound'),
     read('personalUtilizationLowerBound'),
     read('getSystemApy'),
@@ -114,6 +123,9 @@ export async function fetchLiveNetworkData() {
     totalBondedBalance:
       Number(formatUnits(totalBondedBalanceRaw, 18)),
 
+    totalBondedBalanceAtEpochEnd:
+      Number(formatUnits(totalBondedBalanceAtEpochEndRaw, 18)),
+
     systemUtilizationFloorPercent:
       Number(systemFloorRaw) / 100,
 
@@ -136,6 +148,8 @@ export async function fetchLiveNetworkData() {
     raw: {
       totalLocked: totalLockedRaw.toString(),
       totalBondedBalance: totalBondedBalanceRaw.toString(),
+      totalBondedBalanceAtEpochEnd:
+        totalBondedBalanceAtEpochEndRaw.toString(),
       systemUtilization: systemUtilizationRaw.toString(),
       systemUtilizationFloor: systemFloorRaw.toString(),
       personalUtilizationFloor: personalFloorRaw.toString(),
@@ -303,22 +317,7 @@ export async function fetchWalletRewardData(address, currentEpoch) {
 }
 
 // Hypothetical projection for someone who hasn't staked yet — built entirely from verified real mechanics
-export function projectNewLock({ amount, lockSeconds, totalBondedBalance, derivedEpochEmissions, epochsPerYear, personalUtilizationFraction }) {
-  const cappedSeconds = Math.min(lockSeconds, MAXTIME_SECONDS)
-  const projectedVeTrust = amount * (cappedSeconds / MAXTIME_SECONDS)
-  const networkShare = projectedVeTrust / (totalBondedBalance + projectedVeTrust)
-  const maxRewardPerEpoch = networkShare * derivedEpochEmissions
-  const actualRewardPerEpoch = maxRewardPerEpoch * personalUtilizationFraction
-  const annualizedApyPercent = amount > 0 ? (actualRewardPerEpoch * epochsPerYear / amount) * 100 : 0
-
-  return {
-    projectedVeTrust,
-    networkShare,
-    maxRewardPerEpoch,
-    actualRewardPerEpoch,
-    annualizedApyPercent,
-  }
-}
+export { projectNewLock } from './lockProjection.js'
 
 export async function resolveNameOrAddress(input) {
   const trimmed = input.trim()

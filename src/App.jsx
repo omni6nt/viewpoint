@@ -11,6 +11,7 @@ import {
 import { AnimatedNumber } from "./AnimatedNumber";
 import { ProgressRing } from "./ProgressRing";
 import "./App.css";
+import { isValidLockAmount } from "./lockProjection.js";
 
 const LOCK_OPTIONS = [
   { label: "No lock", seconds: 0 },
@@ -92,7 +93,7 @@ function formatTrust(value) {
 }
 
 function App() {
-  const [amount, setAmount] = useState(1000);
+  const [amount, setAmount] = useState("1000");
   const [personalUtilization, setPersonalUtilization] = useState(100);
   const [selectedLockSeconds, setSelectedLockSeconds] = useState(365 * 86400);
   const [showLockDropdown, setShowLockDropdown] = useState(false);
@@ -268,10 +269,14 @@ function App() {
   const personalFloorPercent =
     liveData?.personalUtilizationFloorPercent ?? null;
 
-  const personalUtilizationFraction =
+  const amountValid = isValidLockAmount(amount);
+
+  const effectivePersonalUtilization =
     personalFloorPercent === null
       ? null
-      : Math.max(personalUtilization, personalFloorPercent) / 100;
+      : liveData.currentEpoch < 2
+        ? 100
+        : Math.max(personalUtilization, personalFloorPercent);
   const networkIsStale = Boolean(
     liveData &&
       (liveDataError ||
@@ -694,10 +699,11 @@ function App() {
                 </label>
                 <div className="input-wrap">
                   <input
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={amount}
-                    onChange={(e) => setAmount(Number(e.target.value))}
+                    aria-invalid={!amountValid}
+                    onChange={(e) => setAmount(e.target.value)}
                   />
                   <span>TRUST</span>
                 </div>
@@ -750,7 +756,9 @@ function App() {
                 <div className="field-label-row">
                   <label>Personal utilization</label>
                   <strong className="utilization-value">
-                    {personalUtilization}%
+                    {personalUtilization}% requested; {effectivePersonalUtilization === null
+                      ? "effective unavailable"
+                      : effectivePersonalUtilization + "% effective"}
                   </strong>
                 </div>
                 <input
@@ -798,20 +806,26 @@ function App() {
                 </p>
               </div>
               <div className="comparison-amount">
-                {amount.toLocaleString()} TRUST
+                {amountValid ? amount + " TRUST" : "Invalid amount"}
               </div>
             </div>
 
+            {!amountValid && (
+              <div className="empty-state error">
+                Enter a non-negative decimal amount with no more
+                than 18 decimal places, within the protocol amount limit.
+              </div>
+            )}
+
             <div className="comparison-list">
               {LOCK_OPTIONS.map((d) => {
-                if (!liveData) return null;
+                if (!liveData || !amountValid) return null;
+
                 const p = projectNewLock({
                   amount,
                   lockSeconds: d.seconds,
-                  totalBondedBalance: liveData.totalBondedBalance,
-                  derivedEpochEmissions: liveData.derivedEpochEmissions,
-                  epochsPerYear: liveData.epochsPerYear,
-                  personalUtilizationFraction,
+                  liveData,
+                  personalUtilization,
                 });
                 const isSelected = d.seconds === selectedLockSeconds;
                 return (
@@ -832,8 +846,8 @@ function App() {
                     </div>
                     <div className="comparison-stat bonded-stat">
                       <span>
-                        Bonded weight{" "}
-                        <InfoTip text="Bonded weight is based on your locked amount and lock duration. Longer locks give more bonded weight, up to the 2-year maximum." />
+                        Epoch-end weight{" "}
+                        <InfoTip text="Projected bonded weight at the end of the current epoch, accounting for weekly expiry rounding and time decay." />
                       </span>
                       <strong>
                         <AnimatedNumber
@@ -843,7 +857,7 @@ function App() {
                       </strong>
                     </div>
                     <div className="comparison-stat">
-                      <span>Network share</span>
+                      <span>Epoch-end share</span>
                       <strong>
                         <AnimatedNumber
                           value={p.networkShare * 100}
@@ -879,9 +893,9 @@ function App() {
 
             <div className="comparison-footer">
               <span>
-                Estimates use current network conditions and epoch emissions.
+                Simulates a new independent lock at the snapshot time. Uses projected epoch-end weight, adjusted emissions and assumed utilization. Unlock dates are rounded down to whole weeks.
               </span>
-              <span>Not a guarantee of future rewards.</span>
+              <span>Annualized references assume unchanged conditions and are not forecasts or guaranteed returns.</span>
             </div>
           </div>
 
