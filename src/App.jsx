@@ -11,6 +11,7 @@ import {
 import { AnimatedNumber } from "./AnimatedNumber";
 import { ProgressRing } from "./ProgressRing";
 import "./App.css";
+import { UtilizationAssistant } from "./UtilizationAssistant.jsx";
 import { isValidLockAmount } from "./lockProjection.js";
 
 const LOCK_OPTIONS = [
@@ -1092,6 +1093,17 @@ function App() {
                   </div>
                 </div>
               </div>
+            )}
+
+            {walletData && !walletError && liveData && resolvedAddress && (
+              <UtilizationAssistant
+                key={resolvedAddress + ":" + walletData.epochUsed + ":" + walletData.blockNumber}
+                address={resolvedAddress}
+                epochUsed={walletData.epochUsed}
+                blockNumber={walletData.blockNumber}
+                currentEpoch={liveData.currentEpoch}
+                networkIsStale={networkIsStale}
+              />
             )}
           </div>
 
