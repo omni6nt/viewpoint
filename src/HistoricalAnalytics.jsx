@@ -56,8 +56,8 @@ export function PersonalAnalytics({address,epochUsed,blockNumber,currentEpoch,ne
         if(!controller.signal.aborted) setState({status:'loading',...progress})
       }})
       if(!controller.signal.aborted) setState({status:'ready',rows})
-    } catch(error) {
-      if(!controller.signal.aborted){console.error('Personal history unavailable:',error);setState(old=>({...old,status:'error'}))}
+    } catch {
+      if(!controller.signal.aborted){console.error('Personal history unavailable:');setState(old=>({...old,status:'error'}))}
     } finally {if(active.current===controller)active.current=null}
   }
   function cancel(){active.current?.abort();active.current=null;setState(old=>({...old,status:'cancelled'}))}
@@ -109,7 +109,7 @@ export function NetworkEmissionsTotals({liveData,networkIsStale}) {
     const snapshot={epoch:BigInt(liveData.currentEpoch),blockNumber:BigInt(liveData.blockNumber)}
     setState({status:'loading',done:0,expected:Math.max(0,liveData.currentEpoch-1)})
     try {const data=await loadClosedEmissionsTotals({read,readController,...snapshot,onProgress:(done,expected)=>setState({status:'loading',done,expected})});setState({status:'ready',data,...snapshot})}
-    catch(error){console.error('Network emissions totals unavailable:',error);setState({status:'error'})}
+    catch {console.error('Network emissions totals unavailable:');setState({status:'error'})}
   }
   const data=state.data
   const core = data && (data.covered>0||data.expected===0)

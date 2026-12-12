@@ -21,20 +21,20 @@
 
 <h2>What information is processed</h2>
 <ul>
-<li><strong>Wallet addresses or names you type in</strong> are sent only to the relevant public blockchain RPC (Intuition, Ethereum for ENS, or TNS) to look up publicly available on-chain data. This is the same as looking up an address on any public block explorer.</li>
-<li><strong>Recently checked wallets</strong> are saved in your browser's local storage so they appear as suggestions next time. The selected public wallet address is also saved so Viewpoint can restore the selection. Clear wallet removes the selected address; clearing site data also removes recent suggestions. This data stays on your device. It is never sent to or stored on any Viewpoint server, because Viewpoint has no server or database.</li>
+<li><strong>Public network history:</strong> ViewPoint includes a dated public dataset of Intuition reward and utilization statistics and saves validated public aggregate observations in your browser's IndexedDB. No individual wallet data is part of this dataset.</li>
+<li><strong>Wallet addresses or names you enter:</strong> These are used to query public Intuition, Ethereum (ENS), or TNS services directly. The most recent 12 successful searches, selected wallet and name resolutions, and complete settled personal history for up to five wallets can be remembered in local storage on this browser. Legacy local search entries may be migrated. Cached names are re-resolved after 15 minutes; settled observations are revalidated against chain references and refreshed after seven days of observation age. Current and open claim-window rewards are read live, not persisted as settled records. ViewPoint does not upload this cache to its own server or maintain centralized wallet profiles.</li>
+<li><strong>Performance measurements:</strong> Vercel Speed Insights is enabled in production to measure real-world page performance. ViewPoint's event filter uses only the site origin and a generic route, dropping query strings, fragments and other fields from the documented event object. We do not deliberately attach wallet addresses, names, searches or balances to telemetry. Vercel may process technical information such as device, browser, location and connection metadata. See <a href="https://vercel.com/docs/speed-insights/privacy-policy">Vercel's Speed Insights privacy documentation</a>.</li>
 </ul>
-
-<h2>What Viewpoint does not do</h2>
+<h2>What ViewPoint does not do</h2>
 <ul>
-<li>No user accounts or logins.</li>
-<li>No tracking scripts, or advertising cookies.</li>
-<li>No selling, sharing, or storing of your personal information. There is nothing collected to sell or share.</li>
+<li>No user accounts, logins, private keys, or transaction signing.</li>
+<li>No application-level tracking of wallet searches or sale of wallet profiles.</li>
+<li>No application-controlled wallet search telemetry or centralized personal history database.</li>
 </ul>
-
 <h2>Third parties</h2>
-<p>Looking up data involves public RPC providers (Intuition, Ethereum, TNS). These are independent services not operated by Viewpoint; their own privacy practices apply to the network requests they receive.</p>
-
+<p>Public RPC and naming services receive network requests needed to retrieve data, which may include wallet addresses or names and technical metadata such as IP addresses. The website host and external font provider may also receive ordinary connection metadata. These services are independent of ViewPoint and have their own privacy practices. ViewPoint cannot control their logging or retention. Clearing browser data does not delete blockchain records or third-party logs.</p>
+<h2>Local controls</h2>
+<p>Use Change / clear in My Position to deselect the wallet without erasing saved searches. Use Forget local wallet data to remove ViewPoint wallet searches, name resolutions and settled personal history on this browser. The public network cache remains separate. To remove it too, clear this site's browser data. Local records are accessible to anyone using the same browser profile and are not encrypted by ViewPoint. See the <a href="/legal/storage.html">local storage notice</a>.</p>
 <h2>Changes</h2>
 <p>This notice may be updated as Viewpoint's features change. Check back here for the current version.</p>
 </body>

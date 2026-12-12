@@ -18,3 +18,6 @@
 .oa-summary .oa-stat strong{font-size:clamp(20px,2.3vw,30px);line-height:1.25;letter-spacing:-.4px}
 .oa-details .oa-detail-grid strong{font-size:clamp(16px,1.8vw,21px);line-height:1.3}
 @media(max-width:480px){.oa-position-overview .wallet-stat strong,.oa-reward-layout .wallet-stat strong{font-size:21px}.oa-position-overview .wallet-stat:nth-child(4) strong{font-size:18px}.oa-summary .oa-stat strong{font-size:19px}.oa-reward-layout .ob-method .wallet-stat strong{font-size:16px}}
+
+/* Local wallet history controls are deliberately compact and device-specific. */
+.oa-local-recent{display:grid;gap:8px;margin:12px 0;min-width:0}.oa-local-recent .oa-toolbar{flex-wrap:wrap}.oa-local-recent button{max-width:100%;overflow-wrap:anywhere}

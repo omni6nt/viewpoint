@@ -37,8 +37,8 @@ export function UtilizationAssistant({ address, epochUsed, blockNumber }) {
     let cancelled = false
     Promise.resolve().then(() => loadUtilizationSnapshot({ readBonding, readVault, address, epoch: BigInt(epochUsed), blockNumber: BigInt(blockNumber) }))
       .then(data => { if (!cancelled) setState({ status: 'ready', data }) })
-      .catch(error => {
-        console.error('Utilization assistant unavailable:', error)
+      .catch(() => {
+        console.error('Utilization assistant unavailable:')
         if (!cancelled) setState({ status: 'error' })
       })
     return () => { cancelled = true }

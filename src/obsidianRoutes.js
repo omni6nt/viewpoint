@@ -13,9 +13,9 @@ export function parseRoute(hash = '') {
   return routes.has(route) ? route : 'home'
 }
 export function workspacePage(route) { return route.startsWith('position/') ? 'position' : route.startsWith('network/') ? 'network' : route }
-export function loadSelectedWallet(storage) {
-  try { const value = storage.getItem(selectedWalletKey); return /^0x[0-9a-f]{40}$/i.test(value ?? '') ? value : '' } catch { return '' }
-}
-export function storeSelectedWallet(storage,address) {
-  try { if (address && /^0x[0-9a-f]{40}$/i.test(address)) storage.setItem(selectedWalletKey,address); else storage.removeItem(selectedWalletKey) } catch { /* storage is optional */ }
+// One-time cleanup of legacy wallet history. Never touch unrelated origin storage.
+export function clearLegacyWalletStorage(storage) {
+  for (const key of [selectedWalletKey,'trust-apy-recent-wallets']) {
+    try { storage?.removeItem(key) } catch { /* restricted storage is optional */ }
+  }
 }

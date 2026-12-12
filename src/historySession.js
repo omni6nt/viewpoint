@@ -1,4 +1,4 @@
-// Session-only cache. Financial observations are never written to localStorage.
+// In-memory read memo; persistent device-only personal history is managed separately.
 const keyOf = values => JSON.stringify(values, (_, value) => typeof value === 'bigint' ? `${value}n` : value)
 function boundedMap(limit) {
   const map = new Map()

@@ -7,47 +7,17 @@ import {
 import { AnimatedNumber } from "./AnimatedNumber";
 import "./App.css";
 import { Landing, InfoPage, Workspace, PositionTabs } from "./Obsidian.jsx";
-import { parseRoute, workspacePage, loadSelectedWallet, storeSelectedWallet } from "./obsidianRoutes.js";
+import { parseRoute, workspacePage } from "./obsidianRoutes.js";
 import { UtilizationAssistant } from "./UtilizationAssistant.jsx";
 import { ClaimIntelligence } from "./RewardIntelligence.jsx";
 import { historySession } from "./historySession.js";
 import { usePersonalHistory, useNetworkHistory } from "./useHistoryData.js";
+import { rememberedWallet, recentWallets, rememberWallet, cachedResolution, deselectWallet, clearLocalWalletData, invalidateWalletCache, SEARCH_KEY, HISTORY_KEY } from "./localWalletCache.js";
 import './ObsidianAnalytics.css';
 import './ObsidianRefinement.css';
 const ObsidianPersonal=lazy(()=>import('./ObsidianAnalytics.jsx').then(m=>({default:m.ObsidianPersonal})));
 const ObsidianNetwork=lazy(()=>import('./ObsidianAnalytics.jsx').then(m=>({default:m.ObsidianNetwork})));
 import { NetworkDashboard, LockCalculator } from "./ObsidianDashboard.jsx";
-
-const RECENT_WALLETS_KEY = "trust-apy-recent-wallets";
-const MAX_RECENT_WALLETS = 5;
-
-function browserStorage() {
-  try { return window.localStorage; } catch { return null; }
-}
-
-function loadRecentWallets() {
-  try {
-    const raw = window.localStorage.getItem(RECENT_WALLETS_KEY);
-    const entries = raw ? JSON.parse(raw) : [];
-    return Array.isArray(entries) ? entries.filter((entry) => typeof entry === "string").slice(0, MAX_RECENT_WALLETS) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRecentWallet(rawInput) {
-  try {
-    const current = loadRecentWallets();
-    const withoutDupe = current.filter(
-      (a) => a.toLowerCase() !== rawInput.toLowerCase(),
-    );
-    const updated = [rawInput, ...withoutDupe].slice(0, MAX_RECENT_WALLETS);
-    window.localStorage.setItem(RECENT_WALLETS_KEY, JSON.stringify(updated));
-    return updated;
-  } catch {
-    return loadRecentWallets();
-  }
-}
 
 function InfoTip({ text }) {
   return (
@@ -80,19 +50,18 @@ function App() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [walletInput, setWalletInput] = useState(() => loadSelectedWallet(browserStorage()));
+  const [walletInput, setWalletInput] = useState(() => rememberedWallet());
+  const [recent, setRecent] = useState(() => recentWallets());
+  const restoreAttempted = useRef(false);
   const [resolvedAddress, setResolvedAddress] = useState(null);
   const [walletData, setWalletData] = useState(null);
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [walletError, setWalletError] = useState(null);
-  const [recentWallets, setRecentWallets] = useState(loadRecentWallets);
   const walletRequest = useRef(0);
-  const [showWalletDropdown, setShowWalletDropdown] = useState(false);
 
   const [now, setNow] = useState(() => Date.now());
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const page = workspacePage(route);
-  const restoreAttempted = useRef(false);
   const [walletRefreshError,setWalletRefreshError]=useState(false);
   const [historyRefresh,setHistoryRefresh]=useState(0);
   const personalHistory=usePersonalHistory(resolvedAddress,walletData,historyRefresh);
@@ -126,10 +95,10 @@ function App() {
         if(first&&refreshVersion>0)setHistoryRefresh(v=>v+1);
         first=false;
 
-      } catch (err) {
+      } catch {
         if (cancelled) return;
 
-        console.error("Live data fetch failed:", err);
+        console.error("Live network data unavailable.");
         setLiveDataError(true);
       } finally {
         if (!cancelled) {
@@ -155,65 +124,76 @@ function App() {
   }, []);
 
   const handleCheckWallet = useCallback((entryOverride) => {
-    const rawInput = (entryOverride ?? walletInput).trim();
     restoreAttempted.current = true;
+    const rawInput = (entryOverride ?? walletInput).trim();
     const request = ++walletRequest.current;
     setWalletError(null);
     setWalletRefreshError(false);
     setWalletData(null);
     setResolvedAddress(null);
-    setShowWalletDropdown(false);
+    historySession.clear();
     if (!liveData || !rawInput) {
       setLoadingWallet(false);
       setWalletError(!rawInput ? "Enter a wallet address, ENS name, or TNS name." : "Network data is not available yet.");
       return;
     }
     setWalletInput(rawInput);
-    if (rawInput.toLowerCase() !== loadSelectedWallet(browserStorage()).toLowerCase()) { historySession.clear(); storeSelectedWallet(browserStorage(), ""); }
     setLoadingWallet(true);
-    resolveNameOrAddress(rawInput)
-      .then(async ({ address }) => {
+    Promise.resolve(cachedResolution(rawInput) ?? resolveNameOrAddress(rawInput))
+      .then(async ({ address, resolvedAt }) => {
         if (request !== walletRequest.current) return;
         const data = await fetchWalletRewardData(address, liveData.currentEpoch);
         if (request !== walletRequest.current) return;
+        rememberWallet(rawInput,address,undefined,resolvedAt??Date.now());
+        setRecent(recentWallets());
         setResolvedAddress(address);
-        storeSelectedWallet(browserStorage(), address);
         setWalletData(data);
         setLoadingWallet(false);
-        setRecentWallets(saveRecentWallet(rawInput));
       })
-      .catch((err) => {
+      .catch(() => {
         if (request !== walletRequest.current) return;
-        console.error("Wallet lookup failed:", err);
-        setWalletError(err.message || "Could not resolve or fetch that wallet.");
+        setWalletError("Could not resolve or retrieve this wallet. Check the address or try again.");
         setLoadingWallet(false);
       });
   }, [walletInput,liveData]);
 
+  useEffect(()=>{
+    if(page!=="position"||!liveData||restoreAttempted.current)return;
+    const timer=setTimeout(()=>{
+      if(restoreAttempted.current)return;
+      restoreAttempted.current=true;
+      const saved=rememberedWallet();
+      if(saved)handleCheckWallet(saved);
+    },0);
+    return()=>clearTimeout(timer);
+  },[page,liveData,handleCheckWallet]);
+
   function handleClearWallet() {
+    restoreAttempted.current=true;
+    deselectWallet();
     historySession.clear();
     walletRequest.current += 1;
-    restoreAttempted.current = true;
-    storeSelectedWallet(browserStorage(), "");
     setWalletRefreshError(false);
     setWalletInput("");
     setWalletData(null);
     setWalletError(null);
     setResolvedAddress(null);
     setLoadingWallet(false);
-    setShowWalletDropdown(false);
   }
-  // Restore automatically after the initial network read, irrespective of route.
-  useEffect(() => {
-    if (!liveData || restoreAttempted.current) return;
-    const timer=setTimeout(()=>{
-      if(restoreAttempted.current)return;
-      restoreAttempted.current=true;
-      const saved=loadSelectedWallet(browserStorage());
-      if(saved)handleCheckWallet(saved);
-    },0);
-    return()=>clearTimeout(timer);
-  }, [liveData, handleCheckWallet]);
+  function handleForgetLocalWallets(){
+    handleClearWallet();
+    clearLocalWalletData();
+    setRecent([]);
+  }
+  // A clear in another tab (or clearing site storage) must not recreate forgotten data.
+  useEffect(()=>{
+    function onStorage(event){
+      if(event.key!==null&&(![SEARCH_KEY,HISTORY_KEY].includes(event.key)||event.newValue!==null))return;
+      invalidateWalletCache();historySession.clear();walletRequest.current++;restoreAttempted.current=true;
+      setWalletInput("");setResolvedAddress(null);setWalletData(null);setLoadingWallet(false);setWalletError(null);setWalletRefreshError(false);setRecent(recentWallets());
+    }
+    window.addEventListener("storage",onStorage);return()=>window.removeEventListener("storage",onStorage);
+  },[]);
   // Keep the last successful position visible while refreshing in the background.
   useEffect(()=>{
     if(!resolvedAddress||!liveData)return;
@@ -250,12 +230,6 @@ function App() {
       ? '#f59e0b'
       : '#22c55e'
   const walletIsStale = Boolean(networkIsStale || (walletData && (walletData.epochUsed !== liveData?.currentEpoch || now-walletData.blockTimestamp>120000)));
-  const filteredRecentWallets = walletInput.trim()
-    ? recentWallets.filter((entry) =>
-        entry.toLowerCase().includes(walletInput.trim().toLowerCase()),
-      )
-    : recentWallets;
-
   if (route === "home") return <Landing liveData={liveData} loading={loadingLiveData} stale={networkIsStale} />;
   if (route === "about" || route === "sources") return <InfoPage route={route} />;
   const walletLabel = resolvedAddress ? shortenAddress(resolvedAddress) : loadingWallet ? "Checking…" : null;
@@ -301,10 +275,10 @@ function App() {
       {page === "calculator" && <LockCalculator data={liveData} stale={networkIsStale} />}
       {page === "position" && <section className="ob-page">
           <div className="ob-card oa-wallet" id="wallet">
-            {!walletData && <div className="ob-head"><div><h2>Check your position</h2><p className="ob-muted">Enter a public address or name. No wallet connection or signature required.</p></div></div>}
+            {!walletData && <div className="ob-head"><div><h2>Check your position</h2><p className="ob-muted">Enter a public address or name. No wallet connection or signature required. Wallet searches and settled history can be remembered on this device only.</p></div></div>}
             {walletData && <div className="oa-wallet-header"><div><span className="ob-caption">Selected wallet · Epoch {walletData.epochUsed}</span><strong title={resolvedAddress}>{resolvedAddress ? shortenAddress(resolvedAddress) : walletInput}</strong></div><div className="oa-toolbar"><button className="ob-refresh" onClick={()=>{setRefreshVersion(v=>v+1)}} disabled={loadingWallet||!liveData}>Refresh position</button><button className="ob-refresh" onClick={handleClearWallet}>Change / clear</button></div></div>}
             <div className="wallet-search" hidden={Boolean(walletData)}>
-              <div className="wallet-input-wrap" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setShowWalletDropdown(false); }}>
+              <div className="wallet-input-wrap">
                 <input
                   aria-label="Wallet address, ENS or TNS name"
                   autoComplete="off"
@@ -313,37 +287,19 @@ function App() {
                   placeholder="0x... / name.eth / name.trust"
                   value={walletInput}
                   onChange={(e) => {
+                    restoreAttempted.current=true;
                     walletRequest.current += 1;
-                    restoreAttempted.current = true;
-                    storeSelectedWallet(browserStorage(), "");
                     historySession.clear();
                     setWalletInput(e.target.value);
                     setWalletData(null);
                     setResolvedAddress(null);
                     setWalletError(null);
                     setLoadingWallet(false);
-                    setShowWalletDropdown(true);
                   }}
-                  onFocus={() => setShowWalletDropdown(true)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !loadingWallet && liveData) handleCheckWallet();
-                    if (e.key === "Escape") setShowWalletDropdown(false);
                   }}
                 />
-                {showWalletDropdown && filteredRecentWallets.length > 0 && (
-                  <div className="wallet-dropdown">
-                    {filteredRecentWallets.map((entry) => (
-                      <button
-                        key={entry}
-                        type="button"
-                        disabled={loadingWallet || !liveData}
-                        onClick={() => handleCheckWallet(entry)}
-                      >
-                        {entry}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
               <button
                 className="ember-button"
@@ -354,6 +310,8 @@ function App() {
               </button>
             </div>
 
+            {!walletData && recent.length>0 && <div className="oa-local-recent"><span className="ob-caption">Recent on this device</span><div className="oa-toolbar">{recent.map(entry=><button type="button" className="ob-refresh" key={entry} disabled={loadingWallet||!liveData} onClick={()=>handleCheckWallet(entry)} title={entry}>{entry.startsWith("0x")?shortenAddress(entry):entry}</button>)}</div></div>}
+            <button type="button" className="clear-button" onClick={handleForgetLocalWallets}>Forget local wallet data</button>
             {!walletData && walletInput && <button type="button" className="clear-button" onClick={handleClearWallet}>Clear wallet</button>}
             {walletError && <div className="wallet-error" role="alert">{walletError}</div>}
             {loadingWallet && <p role="status" className="empty-state">Reading wallet position...</p>}

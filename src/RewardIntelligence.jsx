@@ -34,7 +34,7 @@ export function ClaimIntelligence({address, epochUsed, blockNumber, currentEpoch
     let cancelled = false
     Promise.resolve().then(() => loadClaimSnapshot({read, getBlock: b => client.getBlock({blockNumber:b}), address, epoch:BigInt(epochUsed), blockNumber:BigInt(blockNumber), includeHistory:false}))
       .then(data => {if (!cancelled) setState({status:'ready',data})})
-      .catch(error => {console.error('Claim details unavailable:',error); if (!cancelled) setState({status:'error'})})
+      .catch(() => {console.error('Claim details unavailable:'); if (!cancelled) setState({status:'error'})})
     return () => {cancelled=true}
   },[address,epochUsed,blockNumber])
   const data=state.data
@@ -61,7 +61,7 @@ export function EpochExplorer({liveData, networkIsStale}) {
     const snapshot=!fresh && state.status==='ready' ? {epoch:state.epoch,blockNumber:state.blockNumber} : {epoch:BigInt(liveData.currentEpoch), blockNumber:BigInt(liveData.blockNumber)}
     setPage(next);setState({status:'loading'})
     try { const rows=await loadEpochPage({read,readController,...snapshot,page:next});setState({status:'ready',rows,...snapshot}) }
-    catch(error) { console.error('Epoch explorer unavailable:',error);setState({status:'error'}) }
+    catch { console.error('Epoch explorer unavailable:');setState({status:'error'}) }
   }
   let average=null
   try { if(liveData) average=averageRemainingDays(BigInt(liveData.raw.totalLocked),BigInt(liveData.raw.totalBondedBalance)) } catch { /* unavailable */ }

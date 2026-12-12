@@ -149,3 +149,13 @@ test('Archive-first mode tries direct historical getters if archive unavailable'
 })
 
 test('bounded parallel archival recovery preserves every row and emits full progress',async()=>{const f=fullFixture(),updates=[];let active=0,peak=0;const rows=await loadFullPersonalHistory({...f,archiveConcurrency:3,archiveLoader:async(options,loader)=>{active++;peak=Math.max(active,peak);try{return await loader(options)}finally{active--}},onProgress:p=>updates.push([p.phase,p.done,p.expected])});assert.equal(rows.length,10);assert.equal(peak,3);assert.ok(rows.slice(1).every(r=>r.archiveStatus==='ready'));assert.deepEqual(updates.at(-1),['archive',9,9])})
+
+test('verified settled rows skip historical contract reads but active and claim-window rows refresh',async()=>{
+  const cold=fullFixture(),original=await loadFullPersonalHistory({...cold,archiveFirst:true})
+  const warm=fullFixture(),rows=await loadFullPersonalHistory({...warm,archiveFirst:true,cachedRows:original})
+  assert.deepEqual(rows,original)
+  assert.ok(warm.calls.length<cold.calls.length)
+  assert.ok(warm.calls.some(([n,a,b])=>n==='userClaimedRewardsForEpoch'&&a[1]===9n&&b===warm.blockNumber))
+  assert.ok(warm.calls.some(([n,a,b])=>n==='userClaimedRewardsForEpoch'&&a[1]===8n&&b===warm.blockNumber))
+  assert.ok(!warm.calls.some(([n,a,b])=>n==='userBondedBalanceAtEpochEnd'&&a[1]===4n&&b===warm.blockNumber))
+})

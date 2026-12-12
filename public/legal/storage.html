@@ -12,8 +12,9 @@
 </head>
 <body>
 <h1>Local storage notice</h1>
-<p>Viewpoint saves the wallet addresses, ENS names, or TNS names you've recently checked directly in your browser's local storage, so they appear as quick suggestions the next time you visit. Viewpoint also saves the selected public wallet address to restore your selection on a later visit. Clearing the selected wallet removes that selection; recent suggestions remain until site data is cleared.</p>
-<p>This information stays entirely on your own device. It is never transmitted to, or stored on, any Viewpoint server, because Viewpoint doesn't have one. Clearing your browser's site data for this page will remove it.</p>
-<p>Viewpoint does not use cookies, tracking pixels, or third-party advertising scripts.</p>
+<p>ViewPoint saves validated public Intuition network aggregates and their observation references in IndexedDB (viewpoint-public-network-v1). Closed-epoch data can be reused across visits; mutable reclamation records are checked again during use. The bundled public dataset is dated, not a live quote.</p>
+<p>Wallet searches, selected wallet, name resolution results and complete settled personal history are stored separately in browser local storage (viewpoint-local-search-v2 and viewpoint-local-personal-v1). The cache retains up to 12 recent entries and five wallets, subject to browser quota. Name resolutions expire for reuse after 15 minutes; settled history observations older than seven days are retrieved again. The current position and unsettled rewards are always retrieved from live chain state. These records are not sent to a ViewPoint database. Use Forget local wallet data in My Position to erase these keys, or clear site data in your browser.</p>
+<p>To remove the public cache, clear this site's browser data. The built-in public seed can be used again on the next visit. Private browsing, storage restrictions or quota limits may prevent persistent caching; the application can continue using its bundled seed and memory.</p>
+<p>Production Vercel Speed Insights collects performance measurements with URL and route sanitization. External public RPC and naming service requests are necessary for live and wallet-specific data. Clearing browser storage does not erase those services' logs or on-chain records. See the <a href="/legal/privacy.html">privacy notice</a>.</p>
 </body>
 </html>

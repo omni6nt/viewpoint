@@ -63,7 +63,7 @@ export async function loadPersonalHistory({read, readVault, address, epoch, bloc
 }
 
 // Find the last block at or before epoch end. Archive availability is not assumed.
-export async function findEpochEndBlock({getBlock, blockNumber, end, blockCache}) {
+export async function findEpochEndBlock({getBlock, blockNumber, end, blockCache, hint}) {
   if (!nonnegative(blockNumber) || !nonnegative(end) || blockNumber === 0n) throw new Error('Invalid archival bounds')
   async function at(n) {
     const b = await getBlock(n)
@@ -73,6 +73,14 @@ export async function findEpochEndBlock({getBlock, blockNumber, end, blockCache}
   let low = await at(0n), high = await at(blockNumber)
   if (low.timestamp > end || high.timestamp <= end) throw new Error('Epoch end not within historical block range')
   const anchorHash = high.hash
+  // A public epoch-boundary hint can skip the binary search, but only after
+  // verifying both adjacent blocks and the same anchor independently.
+  if (nonnegative(hint) && hint < blockNumber) {
+    try {
+      const [candidate,next,anchor]=await Promise.all([at(hint),at(hint+1n),at(blockNumber)])
+      if(anchor.hash===anchorHash && candidate.timestamp<=end && next.timestamp>end) return candidate
+    } catch { /* A bad or unavailable hint is never treated as historical evidence. */ }
+  }
   let steps = 0
   while (high.number - low.number > 1n) {
     if (++steps > 64) throw new Error('Archival search limit exceeded')
@@ -87,11 +95,11 @@ export async function findEpochEndBlock({getBlock, blockNumber, end, blockCache}
   if (anchor.hash !== anchorHash || candidate.hash !== low.hash || next.hash !== high.hash || candidate.timestamp > end || next.timestamp <= end) throw new Error('Chain changed during archival search')
   return candidate
 }
-export async function loadArchivedPosition({read, readVault, getBlock, address, epoch, currentEpoch, blockNumber, end, blockCache}) {
+export async function loadArchivedPosition({read, readVault, getBlock, address, epoch, currentEpoch, blockNumber, end, blockCache, boundaryHint}) {
   if (!nonnegative(epoch) || epoch >= currentEpoch) throw new Error('Current epoch has not ended')
   await assertSnapshot(read,currentEpoch,blockNumber)
   if (await read('epochTimestampEnd',[epoch],blockNumber) !== end) throw new Error('Epoch end mismatch')
-  const block = await findEpochEndBlock({getBlock,blockNumber,end,blockCache})
+  const block = await findEpochEndBlock({getBlock,blockNumber,end,blockCache,hint:boundaryHint?.(epoch)})
   await assertSnapshot(read,epoch,block.number)
   const tb = (name,args) => read(name,args,block.number)
   const vault = await optional(() => tb('multiVault',[]), v => typeof v === 'string' && /^0x[0-9a-f]{40}$/i.test(v) && !/^0x0{40}$/i.test(v))
@@ -134,7 +142,14 @@ export async function loadFullPersonalHistory(options) {
   const io={...options,read:guarded(options.read),readVault:guarded(options.readVault),getBlock:guarded(options.getBlock)}
   const blockCache=new Map()
   abort()
-  for(let page=0;page<=Number(epoch/BigInt(PERSONAL_PAGE_SIZE));page++) {
+  const cached = new Map((options.cachedRows ?? []).filter(r=>r.epoch+2n<=epoch).map(r=>[r.epoch,r]))
+  if(cached.size){
+    for(let e=epoch;e>=0n;e--){
+      abort(); const saved=cached.get(e)
+      rows.push(saved ?? (await loadPersonalHistory({...io,page:Number(epoch-e),size:1}))[0])
+      onProgress({phase:'records',done:rows.length,expected,rows:[...rows]})
+    }
+  }else for(let page=0;page<=Number(epoch/BigInt(PERSONAL_PAGE_SIZE));page++) {
     abort()
     const batch=await loadPersonalHistory({...io,page,size:PERSONAL_PAGE_SIZE})
     abort()
@@ -146,6 +161,7 @@ export async function loadFullPersonalHistory(options) {
     abort()
     const row=rows[i]
     if(row.epoch===epoch) return
+    if(cached.has(row.epoch)){onProgress({phase:'archive',done:++done,expected:expected-1,rows:[...rows]});return}
     let archive=null
     if(row.end!==null) {
       try {

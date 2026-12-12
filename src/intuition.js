@@ -334,8 +334,8 @@ export async function resolveNameOrAddress(input) {
       const resolved = await withTimeout(ensClient.getEnsAddress({ name: trimmed }), 8000, 'ENS lookup')
       if (!resolved) throw new Error('That ENS name does not resolve to an address')
       return { address: resolved, resolvedFrom: trimmed }
-    } catch (err) {
-      console.error('ENS resolution failed:', err)
+    } catch {
+      console.error('ENS resolution failed:')
       throw new Error('ENS resolution failed — the Ethereum RPC may be slow. Try again or paste the raw address.')
     }
   }
@@ -345,8 +345,8 @@ export async function resolveNameOrAddress(input) {
       const resolved = await withTimeout(getTnsClient().then(tnsClient=>tnsClient.resolveName(trimmed)), 8000, 'TNS lookup')
       if (!resolved) throw new Error('That .trust name does not resolve to an address')
       return { address: resolved, resolvedFrom: trimmed }
-    } catch (err) {
-      console.error('TNS resolution failed:', err)
+    } catch {
+      console.error('TNS resolution failed:')
       throw new Error('TNS resolution failed — the network may be unstable. Try again or paste the raw address.')
     }
   }
