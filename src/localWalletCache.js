@@ -16,6 +16,17 @@ function write(storage,key,value){try{if(!storage)return false;storage.setItem(k
 function remove(storage,key){try{storage?.removeItem(key)}catch{/* optional storage */}}
 function searchRecords(storage){const raw=read(storage,SEARCH_KEY);return Array.isArray(raw?.recent)?raw.recent.filter(r=>entryOk(r?.entry)&&safeTime(r.at)&&(name(r.entry)?(r.address===null||addr(r.address)):addr(r.address)&&r.entry.toLowerCase()===r.address.toLowerCase())).slice(0,MAX_SEARCHES):[]}
 export function recentWallets(storage=browserWalletStorage()){return searchRecords(storage).map(r=>r.entry)}
+// Suggestions preserve recency order and match either a wallet address or name.
+export function filterWalletSearches(entries,query=''){
+  const needle=query.trim().toLowerCase();
+  return entries.filter(entry=>entryOk(entry)&&entry.toLowerCase().includes(needle));
+}
+export function removeRecentWallet(entry,storage=browserWalletStorage()){
+  if(!entryOk(entry))return false;
+  const recent=searchRecords(storage).filter(r=>r.entry.toLowerCase()!==entry.toLowerCase());
+  const selected=rememberedWallet(storage);
+  return write(storage,SEARCH_KEY,{selected:selected&&selected.toLowerCase()!==entry.toLowerCase()?selected:null,recent});
+}
 export function rememberedWallet(storage=browserWalletStorage()){const selected=read(storage,SEARCH_KEY)?.selected;return entryOk(selected)&&searchRecords(storage).some(r=>r.entry===selected)?selected:''}
 export function cachedResolution(entry,storage=browserWalletStorage(),now=Date.now()){
   if(!name(entry))return null

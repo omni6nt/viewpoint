@@ -12,7 +12,8 @@ import { UtilizationAssistant } from "./UtilizationAssistant.jsx";
 import { ClaimIntelligence } from "./RewardIntelligence.jsx";
 import { historySession } from "./historySession.js";
 import { usePersonalHistory, useNetworkHistory } from "./useHistoryData.js";
-import { rememberedWallet, recentWallets, rememberWallet, cachedResolution, deselectWallet, clearLocalWalletData, invalidateWalletCache, SEARCH_KEY, HISTORY_KEY } from "./localWalletCache.js";
+import { WalletSearch } from "./WalletSearch.jsx";
+import { rememberedWallet, recentWallets, removeRecentWallet, rememberWallet, cachedResolution, deselectWallet, clearLocalWalletData, invalidateWalletCache, SEARCH_KEY, HISTORY_KEY } from "./localWalletCache.js";
 import './ObsidianAnalytics.css';
 import './ObsidianRefinement.css';
 const ObsidianPersonal=lazy(()=>import('./ObsidianAnalytics.jsx').then(m=>({default:m.ObsidianPersonal})));
@@ -180,6 +181,10 @@ function App() {
     setResolvedAddress(null);
     setLoadingWallet(false);
   }
+  function handleRemoveRecent(entry){
+    removeRecentWallet(entry);
+    setRecent(recentWallets());
+  }
   function handleForgetLocalWallets(){
     handleClearWallet();
     clearLocalWalletData();
@@ -188,6 +193,7 @@ function App() {
   // A clear in another tab (or clearing site storage) must not recreate forgotten data.
   useEffect(()=>{
     function onStorage(event){
+      if(event.key===SEARCH_KEY&&event.newValue!==null){setRecent(recentWallets());return}
       if(event.key!==null&&(![SEARCH_KEY,HISTORY_KEY].includes(event.key)||event.newValue!==null))return;
       invalidateWalletCache();historySession.clear();walletRequest.current++;restoreAttempted.current=true;
       setWalletInput("");setResolvedAddress(null);setWalletData(null);setLoadingWallet(false);setWalletError(null);setWalletRefreshError(false);setRecent(recentWallets());
@@ -278,29 +284,17 @@ function App() {
             {!walletData && <div className="ob-head"><div><h2>Check your position</h2><p className="ob-muted">Enter a public address or name. No wallet connection or signature required. Wallet searches and settled history can be remembered on this device only.</p></div></div>}
             {walletData && <div className="oa-wallet-header"><div><span className="ob-caption">Selected wallet · Epoch {walletData.epochUsed}</span><strong title={resolvedAddress}>{resolvedAddress ? shortenAddress(resolvedAddress) : walletInput}</strong></div><div className="oa-toolbar"><button className="ob-refresh" onClick={()=>{setRefreshVersion(v=>v+1)}} disabled={loadingWallet||!liveData}>Refresh position</button><button className="ob-refresh" onClick={handleClearWallet}>Change / clear</button></div></div>}
             <div className="wallet-search" hidden={Boolean(walletData)}>
-              <div className="wallet-input-wrap">
-                <input
-                  aria-label="Wallet address, ENS or TNS name"
-                  autoComplete="off"
-                  spellCheck={false}
-                  type="text"
-                  placeholder="0x... / name.eth / name.trust"
-                  value={walletInput}
-                  onChange={(e) => {
-                    restoreAttempted.current=true;
-                    walletRequest.current += 1;
-                    historySession.clear();
-                    setWalletInput(e.target.value);
-                    setWalletData(null);
-                    setResolvedAddress(null);
-                    setWalletError(null);
-                    setLoadingWallet(false);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !loadingWallet && liveData) handleCheckWallet();
-                  }}
-                />
-              </div>
+              <WalletSearch value={walletInput} recent={recent} ready={Boolean(liveData)} loading={loadingWallet}
+                onChange={value=>{
+                  restoreAttempted.current=true;
+                  walletRequest.current+=1;
+                  historySession.clear();
+                  setWalletInput(value);
+                  setWalletData(null);
+                  setResolvedAddress(null);
+                  setWalletError(null);
+                  setLoadingWallet(false);
+                }} onSelect={handleCheckWallet} onRemove={handleRemoveRecent} onClear={handleForgetLocalWallets}/>
               <button
                 className="ember-button"
                 onClick={() => handleCheckWallet()}
@@ -310,8 +304,6 @@ function App() {
               </button>
             </div>
 
-            {!walletData && recent.length>0 && <div className="oa-local-recent"><span className="ob-caption">Recent on this device</span><div className="oa-toolbar">{recent.map(entry=><button type="button" className="ob-refresh" key={entry} disabled={loadingWallet||!liveData} onClick={()=>handleCheckWallet(entry)} title={entry}>{entry.startsWith("0x")?shortenAddress(entry):entry}</button>)}</div></div>}
-            <button type="button" className="clear-button" onClick={handleForgetLocalWallets}>Forget local wallet data</button>
             {!walletData && walletInput && <button type="button" className="clear-button" onClick={handleClearWallet}>Clear wallet</button>}
             {walletError && <div className="wallet-error" role="alert">{walletError}</div>}
             {loadingWallet && <p role="status" className="empty-state">Reading wallet position...</p>}
