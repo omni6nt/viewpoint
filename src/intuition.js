@@ -1,13 +1,13 @@
 import { createPublicClient, http, formatUnits, isAddress } from 'viem'
 import { mainnet } from 'viem/chains'
-import { TNSClient } from '@samoris/tns-sdk'
 import { calculatePersonalRewards } from './trustBondingMath.js'
 
 function withTimeout(promise, ms, label) {
+  let timer
   return Promise.race([
     promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), ms)),
-  ])
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms) }),
+  ]).finally(() => clearTimeout(timer))
 }
 
 const intuitionChain = {
@@ -29,7 +29,11 @@ const ensClient = createPublicClient({
   transport: http('https://ethereum.publicnode.com'),
 })
 
-const tnsClient = new TNSClient({ rpcUrl: 'https://intuition.calderachain.xyz' })
+let tnsClientPromise
+function getTnsClient(){
+  if(!tnsClientPromise)tnsClientPromise=import('@samoris/tns-sdk').then(({TNSClient})=>new TNSClient({rpcUrl:'https://intuition.calderachain.xyz'})).catch(error=>{tnsClientPromise=null;throw error})
+  return tnsClientPromise
+}
 
 export const TRUST_BONDING_ADDRESS = '0x635bBD1367B66E7B16a21D6E5A63C812fFC00617'
 export const MAXTIME_SECONDS = 63072000 // confirmed live: 2 years, NOT 4
@@ -309,11 +313,8 @@ export async function fetchWalletRewardData(address, currentEpoch) {
     )
   }
 
-  return readWalletEpochData(
-    address,
-    verifiedEpoch,
-    blockNumber
-  )
+  const [position, block] = await Promise.all([readWalletEpochData(address, verifiedEpoch, blockNumber), client.getBlock({blockNumber})])
+  return {...position, blockTimestamp: Number(block.timestamp)*1000}
 }
 
 // Hypothetical projection for someone who hasn't staked yet — built entirely from verified real mechanics
@@ -341,7 +342,7 @@ export async function resolveNameOrAddress(input) {
 
   if (lower.endsWith('.trust')) {
     try {
-      const resolved = await withTimeout(tnsClient.resolveName(trimmed), 8000, 'TNS lookup')
+      const resolved = await withTimeout(getTnsClient().then(tnsClient=>tnsClient.resolveName(trimmed)), 8000, 'TNS lookup')
       if (!resolved) throw new Error('That .trust name does not resolve to an address')
       return { address: resolved, resolvedFrom: trimmed }
     } catch (err) {

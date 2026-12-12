@@ -24,3 +24,8 @@ const log={blockNumber:80n,blockHash:'hash',transactionHash:'tx',logIndex:1,even
 test('Event normalization deduplicates and preserves raw amounts',()=>{const rows=normalizeEvents([log,log],71n,80n);assert.equal(rows.length,1);assert.equal(rows[0].amount,'5');assert.equal(rows[0].account,'0xabc')})
 test('Reject removed and conflicting logs',()=>{assert.throws(()=>normalizeEvents([{...log,removed:true}],71n,80n));assert.throws(()=>normalizeEvents([log,{...log,args:{...log.args,value:6n}}],71n,80n))})
 test('Reorg anchor mismatch aborts',()=>{validateAnchors({hash:'a',number:1n},{hash:'a',number:1n});assert.throws(()=>validateAnchors({hash:'a',number:1n},{hash:'b',number:1n}))})
+
+test('Claim card can omit unused old history reads',async()=>{
+  const seen=[];const result=await loadClaimSnapshot({read:async(n,args)=>{seen.push([n,args]);return ({currentEpoch:28n,epochTimestampEnd:1000n,paused:false,getUserCurrentClaimableRewards:25n,userEligibleRewardsForEpoch:100n,getPersonalUtilizationRatio:2500n,userClaimedRewardsForEpoch:0n})[n]},getBlock:async()=>({timestamp:900n}),address:'x',epoch:28n,blockNumber:9n,includeHistory:false})
+  assert.equal(result.status,'open');assert.deepEqual(result.history,[]);assert.equal(seen.filter(([n])=>n==='getPersonalUtilizationRatio').length,1)
+})

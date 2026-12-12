@@ -1,35 +1,35 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import {
   fetchLiveNetworkData,
-  fetchUtilizationForEpoch,
-  fetchEmissionsForEpoch,
   fetchWalletRewardData,
   resolveNameOrAddress,
-  projectNewLock,
-  MAXTIME_SECONDS,
 } from "./intuition";
 import { AnimatedNumber } from "./AnimatedNumber";
-import { ProgressRing } from "./ProgressRing";
 import "./App.css";
+import { Landing, InfoPage, Workspace, PositionTabs } from "./Obsidian.jsx";
+import { parseRoute, workspacePage, loadSelectedWallet, storeSelectedWallet } from "./obsidianRoutes.js";
 import { UtilizationAssistant } from "./UtilizationAssistant.jsx";
-import { ClaimIntelligence, EpochExplorer } from "./RewardIntelligence.jsx";
-import { isValidLockAmount } from "./lockProjection.js";
-
-const LOCK_OPTIONS = [
-  { label: "No lock", seconds: 0 },
-  { label: "3 months", seconds: 90 * 86400 },
-  { label: "6 months", seconds: 180 * 86400 },
-  { label: "1 year", seconds: 365 * 86400 },
-  { label: "2 years (max)", seconds: MAXTIME_SECONDS },
-];
+import { ClaimIntelligence } from "./RewardIntelligence.jsx";
+import { historySession } from "./historySession.js";
+import { usePersonalHistory, useNetworkHistory } from "./useHistoryData.js";
+import './ObsidianAnalytics.css';
+import './ObsidianRefinement.css';
+const ObsidianPersonal=lazy(()=>import('./ObsidianAnalytics.jsx').then(m=>({default:m.ObsidianPersonal})));
+const ObsidianNetwork=lazy(()=>import('./ObsidianAnalytics.jsx').then(m=>({default:m.ObsidianNetwork})));
+import { NetworkDashboard, LockCalculator } from "./ObsidianDashboard.jsx";
 
 const RECENT_WALLETS_KEY = "trust-apy-recent-wallets";
 const MAX_RECENT_WALLETS = 5;
 
+function browserStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
 function loadRecentWallets() {
   try {
     const raw = window.localStorage.getItem(RECENT_WALLETS_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const entries = raw ? JSON.parse(raw) : [];
+    return Array.isArray(entries) ? entries.filter((entry) => typeof entry === "string").slice(0, MAX_RECENT_WALLETS) : [];
   } catch {
     return [];
   }
@@ -51,23 +51,13 @@ function saveRecentWallet(rawInput) {
 
 function InfoTip({ text }) {
   return (
-    <span className="info-tip-wrapper" tabIndex={0}>
-      <span className="info-tip-icon" aria-label="More info">
+    <span className="info-tip-wrapper" tabIndex={0} role="note" aria-label={text}>
+      <span className="info-tip-icon" aria-hidden="true">
         i
       </span>
-      <span className="info-tip-bubble">{text}</span>
+      <span className="info-tip-bubble" aria-hidden="true">{text}</span>
     </span>
   );
-}
-
-function formatCountdown(msRemaining) {
-  if (msRemaining <= 0) return "Epoch ended";
-  const totalSeconds = Math.floor(msRemaining / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return `${days}d ${hours}h ${minutes}m ${seconds}s`;
 }
 
 function formatDate(ts) {
@@ -82,48 +72,48 @@ function shortenAddress(address) {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
-function formatCompactNumber(value) {
-  if (value === null || value === undefined) return "—";
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)} B`;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)} M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)} K`;
-  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
-}
-
-function formatTrust(value) {
-  return `${formatCompactNumber(value)} TRUST`;
-}
-
 function App() {
-  const [amount, setAmount] = useState("1000");
-  const [personalUtilization, setPersonalUtilization] = useState(100);
-  const [selectedLockSeconds, setSelectedLockSeconds] = useState(365 * 86400);
-  const [showLockDropdown, setShowLockDropdown] = useState(false);
-
   const [liveData, setLiveData] = useState(null);
   const [loadingLiveData, setLoadingLiveData] = useState(true);
   const [liveDataError, setLiveDataError] = useState(false);
 
-  const [selectedEpoch, setSelectedEpoch] = useState(null);
-  const [epochUtilization, setEpochUtilization] = useState(null);
-  const [epochEmissions, setEpochEmissions] = useState(null);
-  const [loadingEpoch, setLoadingEpoch] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const [walletInput, setWalletInput] = useState("");
+  const [walletInput, setWalletInput] = useState(() => loadSelectedWallet(browserStorage()));
   const [resolvedAddress, setResolvedAddress] = useState(null);
   const [walletData, setWalletData] = useState(null);
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [walletError, setWalletError] = useState(null);
-  const [recentWallets, setRecentWallets] = useState([]);
+  const [recentWallets, setRecentWallets] = useState(loadRecentWallets);
+  const walletRequest = useRef(0);
   const [showWalletDropdown, setShowWalletDropdown] = useState(false);
 
-  const [now, setNow] = useState(Date.now());
-  const [activeSection, setActiveSection] = useState("dashboard");
+  const [now, setNow] = useState(() => Date.now());
+  const [route, setRoute] = useState(() => parseRoute(window.location.hash));
+  const page = workspacePage(route);
+  const restoreAttempted = useRef(false);
+  const [walletRefreshError,setWalletRefreshError]=useState(false);
+  const [historyRefresh,setHistoryRefresh]=useState(0);
+  const personalHistory=usePersonalHistory(resolvedAddress,walletData,historyRefresh);
+  const networkHistory=useNetworkHistory(liveData,historyRefresh);
+  const lastRoute = useRef(route);
+  useEffect(() => {
+    const onHash = () => setRoute(parseRoute(window.location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (lastRoute.current === route) return;
+    lastRoute.current = route;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    document.querySelector(page === "home" ? "#lp-main" : page === "about" || page === "sources" ? "#vp-info-main" : "#vp-main")?.focus({ preventScroll: true });
+  }, [route, page]);
 
   useEffect(() => {
     let cancelled = false;
     let refreshTimer;
-    let previousEpoch = null;
+    let first=true;
 
     async function refreshNetworkData() {
       try {
@@ -131,19 +121,11 @@ function App() {
 
         if (cancelled) return;
 
-        const lastEpoch = previousEpoch;
-        previousEpoch = data.currentEpoch;
-
         setLiveData(data);
         setLiveDataError(false);
+        if(first&&refreshVersion>0)setHistoryRefresh(v=>v+1);
+        first=false;
 
-        setSelectedEpoch((selected) => {
-          if (selected === null || selected === lastEpoch) {
-            return data.currentEpoch;
-          }
-
-          return selected;
-        });
       } catch (err) {
         if (cancelled) return;
 
@@ -152,6 +134,7 @@ function App() {
       } finally {
         if (!cancelled) {
           setLoadingLiveData(false);
+          setRefreshing(false);
 
           refreshTimer = setTimeout(refreshNetworkData, 60000);
         }
@@ -159,126 +142,91 @@ function App() {
     }
 
     refreshNetworkData();
-    setRecentWallets(loadRecentWallets());
 
     return () => {
       cancelled = true;
       clearTimeout(refreshTimer);
     };
-  }, []);
-
-  useEffect(() => {
-    if (selectedEpoch === null || !liveData) return;
-
-    let cancelled = false;
-
-    setLoadingEpoch(true);
-    setEpochUtilization(null);
-    setEpochEmissions(null);
-
-    if (selectedEpoch === liveData.currentEpoch) {
-      setEpochUtilization(liveData.systemUtilizationPercent);
-      setEpochEmissions(liveData.derivedEpochEmissions);
-      setLoadingEpoch(false);
-      return;
-    }
-
-    Promise.all([
-      fetchUtilizationForEpoch(selectedEpoch, liveData.blockNumber),
-      fetchEmissionsForEpoch(selectedEpoch, liveData.blockNumber),
-    ])
-      .then(([pct, emissions]) => {
-        if (cancelled) return;
-
-        setEpochUtilization(pct);
-        setEpochEmissions(emissions);
-        setLoadingEpoch(false);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-
-        console.error("Epoch data fetch failed:", err);
-        setEpochUtilization(null);
-        setEpochEmissions(null);
-        setLoadingEpoch(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedEpoch, liveData]);
+  }, [refreshVersion]);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    const sections = ["dashboard", "calculator", "wallet", "analytics"];
-    const handleScroll = () => {
-      const scrollPosition = window.scrollY + 180;
-      let current = "dashboard";
-      for (const id of sections) {
-        const element = document.getElementById(id);
-        if (element && element.offsetTop <= scrollPosition) current = id;
-      }
-      setActiveSection(current);
-    };
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  function handleCheckWallet(entryOverride) {
+  const handleCheckWallet = useCallback((entryOverride) => {
     const rawInput = (entryOverride ?? walletInput).trim();
+    restoreAttempted.current = true;
+    const request = ++walletRequest.current;
     setWalletError(null);
+    setWalletRefreshError(false);
     setWalletData(null);
+    setResolvedAddress(null);
     setShowWalletDropdown(false);
-    if (!liveData) return;
-    if (!rawInput) {
-      setWalletError("Enter a wallet address, ENS name, or TNS name.");
+    if (!liveData || !rawInput) {
+      setLoadingWallet(false);
+      setWalletError(!rawInput ? "Enter a wallet address, ENS name, or TNS name." : "Network data is not available yet.");
       return;
     }
-
     setWalletInput(rawInput);
+    if (rawInput.toLowerCase() !== loadSelectedWallet(browserStorage()).toLowerCase()) { historySession.clear(); storeSelectedWallet(browserStorage(), ""); }
     setLoadingWallet(true);
-
     resolveNameOrAddress(rawInput)
-      .then(({ address }) => {
+      .then(async ({ address }) => {
+        if (request !== walletRequest.current) return;
+        const data = await fetchWalletRewardData(address, liveData.currentEpoch);
+        if (request !== walletRequest.current) return;
         setResolvedAddress(address);
-        return fetchWalletRewardData(address, liveData.currentEpoch);
-      })
-      .then((data) => {
+        storeSelectedWallet(browserStorage(), address);
         setWalletData(data);
         setLoadingWallet(false);
         setRecentWallets(saveRecentWallet(rawInput));
       })
       .catch((err) => {
+        if (request !== walletRequest.current) return;
         console.error("Wallet lookup failed:", err);
-        setWalletError(
-          err.message || "Could not resolve or fetch that wallet.",
-        );
+        setWalletError(err.message || "Could not resolve or fetch that wallet.");
         setLoadingWallet(false);
       });
-  }
+  }, [walletInput,liveData]);
 
   function handleClearWallet() {
+    historySession.clear();
+    walletRequest.current += 1;
+    restoreAttempted.current = true;
+    storeSelectedWallet(browserStorage(), "");
+    setWalletRefreshError(false);
     setWalletInput("");
     setWalletData(null);
     setWalletError(null);
     setResolvedAddress(null);
+    setLoadingWallet(false);
+    setShowWalletDropdown(false);
   }
-  const personalFloorPercent =
-    liveData?.personalUtilizationFloorPercent ?? null;
-
-  const amountValid = isValidLockAmount(amount);
-
-  const effectivePersonalUtilization =
-    personalFloorPercent === null
-      ? null
-      : liveData.currentEpoch < 2
-        ? 100
-        : Math.max(personalUtilization, personalFloorPercent);
+  // Restore automatically after the initial network read, irrespective of route.
+  useEffect(() => {
+    if (!liveData || restoreAttempted.current) return;
+    const timer=setTimeout(()=>{
+      if(restoreAttempted.current)return;
+      restoreAttempted.current=true;
+      const saved=loadSelectedWallet(browserStorage());
+      if(saved)handleCheckWallet(saved);
+    },0);
+    return()=>clearTimeout(timer);
+  }, [liveData, handleCheckWallet]);
+  // Keep the last successful position visible while refreshing in the background.
+  useEffect(()=>{
+    if(!resolvedAddress||!liveData)return;
+    let cancelled=false;
+    const timer=setTimeout(async()=>{
+      const request=walletRequest.current;
+      try{
+        const data=await fetchWalletRewardData(resolvedAddress,liveData.currentEpoch);
+        if(!cancelled&&request===walletRequest.current){setWalletData(data);setWalletRefreshError(false)}
+      }catch{if(!cancelled&&request===walletRequest.current)setWalletRefreshError(true)}
+    },300);
+    return()=>{cancelled=true;clearTimeout(timer)};
+  },[resolvedAddress,liveData]);
   const networkIsStale = Boolean(
     liveData &&
       (liveDataError ||
@@ -291,69 +239,30 @@ function App() {
     ? "Connecting to Intuition..."
     : !liveData
       ? "Connection unavailable"
-      : networkIsStale
-        ? "Stale network data"
+      : networkIsStale || walletRefreshError
+        ? "Showing last available data"
         : "Live on Intuition";
   const networkStatusColor = loadingLiveData
   ? '#9ca3af'
   : !liveData
     ? '#ef4444'
-    : networkIsStale
+    : networkIsStale || walletRefreshError
       ? '#f59e0b'
       : '#22c55e'
-  const countdownText = liveData
-    ? formatCountdown(liveData.epochEndTimestamp - now)
-    : null;
-
+  const walletIsStale = Boolean(networkIsStale || (walletData && (walletData.epochUsed !== liveData?.currentEpoch || now-walletData.blockTimestamp>120000)));
   const filteredRecentWallets = walletInput.trim()
     ? recentWallets.filter((entry) =>
         entry.toLowerCase().includes(walletInput.trim().toLowerCase()),
       )
     : recentWallets;
 
+  if (route === "home") return <Landing liveData={liveData} loading={loadingLiveData} stale={networkIsStale} />;
+  if (route === "about" || route === "sources") return <InfoPage route={route} />;
+  const walletLabel = resolvedAddress ? shortenAddress(resolvedAddress) : loadingWallet ? "Checking…" : null;
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark"></div>
-          <div className="brand-copy">
-            <strong>VIEWPOINT</strong>
-          </div>
-        </div>
-
-        <nav className="sidebar-nav">
-          <a
-            href="#dashboard"
-            className={`nav-item ${activeSection === "dashboard" ? "active" : ""}`}
-          >
-            <span className="nav-icon">⌂</span>
-            <span>Dashboard</span>
-          </a>
-          <a
-            href="#calculator"
-            className={`nav-item ${activeSection === "calculator" ? "active" : ""}`}
-          >
-            <span className="nav-icon">⌘</span>
-            <span>Calculator</span>
-          </a>
-          <a
-            href="#wallet"
-            className={`nav-item ${activeSection === "wallet" ? "active" : ""}`}
-          >
-            <span className="nav-icon">◉</span>
-            <span>My Position</span>
-          </a>
-          <a
-            href="#analytics"
-            className={`nav-item ${activeSection === "analytics" ? "active" : ""}`}
-          >
-            <span className="nav-icon">⌁</span>
-            <span>Analytics</span>
-          </a>
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="network-status">
+    <Workspace route={route} status={networkStatusText} color={networkStatusColor} walletLabel={walletLabel} onRefresh={()=>{setRefreshing(true);setRefreshVersion(v=>v+1)}} refreshing={refreshing||loadingLiveData} footer={
+        <footer className="dashboard-footer">
+          <div>
             <span
               className="status-dot"
               style={{
@@ -361,580 +270,74 @@ function App() {
                 boxShadow: 'none',
               }}
             ></span>
-            <div>
-              <strong>Intuition</strong>
-              <span>{networkStatusText}</span>
-            </div>
+            {networkStatusText}
           </div>
-          <div className="chain-id">
-            Chain ID <strong>1155</strong>
+          <div className="footer-links">
+            <a
+              href="/legal/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Privacy
+            </a>
+            <a
+              href="/legal/terms.html"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Terms
+            </a>
+            <a
+              href="/legal/storage.html"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Local storage
+            </a>
           </div>
-        </div>
-      </aside>
-
-      <main className="dashboard" id="dashboard">
-        <header className="intro-band">
-          <div className="mobile-logo-row">
-            <div className="mobile-logo-mark"></div>
-            <h1 className="intro-title">VIEWPOINT</h1>
-          </div>
-
-          <p className="intro-subtitle">$TRUST Bonding Intelligence</p>
-          <div className="topbar-live">
-            <span
-              className="status-dot"
-              style={{
-                backgroundColor: networkStatusColor,
-                boxShadow: 'none',
-              }}
-            ></span>
-            <span>{networkStatusText}</span>
-          </div>
-          <p className="intro-page">Dashboard</p>
-          {liveData && (
-          <p className="snapshot-info">
-            Snapshot block: {liveData.blockNumber}
-            {' · '}
-            {new Date(liveData.blockTimestamp).toLocaleString()}
-          </p>
-        )}
-        </header>
-
-        <section className="metric-grid">
-          <div className="metric-card primary">
-            <div className="metric-card-top">
-              <span>Current APY</span>
-              <span className="metric-icon">↗</span>
-            </div>
-            <div className="metric-main">
-              {loadingLiveData ? (
-                <span className="metric-loading">Loading...</span>
-              ) : liveData ? (
-                <AnimatedNumber
-                  value={liveData.currentApyPercent}
-                  decimals={1}
-                  suffix="%"
-                />
-              ) : (
-                "—"
-              )}
-            </div>
-            <div className="metric-foot">
-              <span className="ember-dot"></span>Live protocol rate
-            </div>
-          </div>
-
-          <div className="metric-card">
-            <div className="metric-card-top">
-              <span>Current Epoch</span>
-              <span className="metric-icon">#</span>
-            </div>
-            <div className="metric-main">
-              {loadingLiveData ? (
-                <span className="metric-loading">Loading...</span>
-              ) : liveData ? (
-                <AnimatedNumber value={liveData.currentEpoch} decimals={0} />
-              ) : (
-                "—"
-              )}
-            </div>
-            <div className="metric-foot">
-              Epoch {liveData?.currentEpoch ?? "—"} active
-            </div>
-          </div>
-
-          <div className="metric-card">
-            <div className="metric-card-top">
-              <span>Total Locked</span>
-              <span className="metric-icon">◈</span>
-            </div>
-            <div className="metric-main metric-trust">
-              {loadingLiveData ? (
-                <span className="metric-loading">Loading...</span>
-              ) : liveData ? (
-                <span>{formatCompactNumber(liveData.totalLocked)} TRUST</span>
-              ) : (
-                "—"
-              )}
-            </div>
-            <div className="metric-foot">TRUST locked across network</div>
-          </div>
-
-          <div className="metric-card">
-            <div className="metric-card-top">
-              <span>Next Epoch</span>
-              <span className="metric-icon">◷</span>
-            </div>
-            <div className="metric-main countdown-main">
-              {loadingLiveData ? (
-                <span className="metric-loading">Loading...</span>
-              ) : (
-                (countdownText ?? "—")
-              )}
-            </div>
-            <div className="metric-foot">
-              <span className="ember-dot"></span>Countdown is live
-            </div>
-          </div>
-        </section>
-
-        <section className="dashboard-grid">
-          <div className="dashboard-card network-card">
-            <div className="card-header">
-              <div>
-                <span className="section-label">NETWORK</span>
-                <h2>Network overview</h2>
-              </div>
-              <div className="epoch-pill">
-                <span>
-                  Epoch{" "}
-                  <InfoTip
-                    text={
-                      liveData
-                        ? `An epoch currently lasts ${liveData.epochLengthSeconds / 86400} days. TrustBonding calculates rewards per epoch, not continuously.`
-                        : "An epoch is a protocol-defined reward period."
-                    }
-                  />
-                </span>
-                <strong>{selectedEpoch ?? "—"}</strong>
-              </div>
-            </div>
-
-            {loadingLiveData && (
-              <div className="empty-state">Pulling live network data...</div>
-            )}
-            {liveDataError && !liveData && (
-              <div className="empty-state error">
-                Could not reach the Intuition network.
-              </div>
-            )}
-
-            {networkIsStale && (
-              <div className="empty-state">
-                Showing the last available network snapshot.
-                Values may be outdated.
-              </div>
-            )}
-
-            {liveData && (
-              <>
-                <div className="network-overview">
-                  <div className="ring-panel">
-                    <ProgressRing
-                      percent={epochUtilization || 0}
-                      color="#ff6b35"
-                      size={132}
-                      strokeWidth={8}
-                    />
-                    <div className="ring-center">
-                      <strong>
-                        {epochUtilization !== null
-                          ? `${epochUtilization.toFixed(1)}%`
-                          : "—"}
-                      </strong>
-                      <span>utilization</span>
-                    </div>
-                  </div>
-
-                  <div className="network-details">
-                    <div className="detail-block">
-                      <span>Selected epoch</span>
-                      <div className="epoch-controller">
-                        <button
-                          onClick={() =>
-                            setSelectedEpoch((e) => Math.max(0, e - 1))
-                          }
-                          disabled={selectedEpoch <= 0}
-                        >
-                          ←
-                        </button>
-                        <strong>Epoch {selectedEpoch}</strong>
-                        <button
-                          onClick={() =>
-                            setSelectedEpoch((e) =>
-                              Math.min(liveData.currentEpoch, e + 1),
-                            )
-                          }
-                          disabled={selectedEpoch >= liveData.currentEpoch}
-                        >
-                          →
-                        </button>
-                      </div>
-                      <span
-                        className={`epoch-status-tag ${
-                          selectedEpoch === liveData.currentEpoch && !networkIsStale
-                            ? "live"
-                            : "ended"
-                        }`}
-                      >
-                        {selectedEpoch === liveData.currentEpoch
-                          ? networkIsStale
-                            ? "Stale"
-                            : "Live"
-                          : "Ended"}
-                      </span>
-                    </div>
-
-                    <div className="detail-row">
-                      <span>
-                        System utilization{" "}
-                        <InfoTip text="How much of the network's expected activity happened this epoch. Low utilization scales down rewards for everyone." />
-                      </span>
-                      <strong className="ember-text">
-                        {loadingEpoch ? (
-                          "..."
-                        ) : epochUtilization !== null ? (
-                          <AnimatedNumber
-                            value={epochUtilization}
-                            decimals={1}
-                            suffix="%"
-                          />
-                        ) : (
-                          "N/A"
-                        )}
-                      </strong>
-                    </div>
-
-                    <div className="detail-row">
-                      <span>
-                        System utilization floor
-                        <InfoTip text="The minimum system utilization ratio under the current protocol rules. It limits how far utilization can reduce scheduled network emissions." />
-                      </span>
-                      <strong>{liveData.systemUtilizationFloorPercent}%</strong>
-                    </div>
-
-                    <div className="detail-row">
-                      <span>
-                        Total bonded weight
-                        <InfoTip text="The combined veTRUST voting weight of participants. It depends on locked TRUST and remaining lock duration, and decreases over time." />
-                      </span>
-                      <strong>
-                        {formatCompactNumber(liveData.totalBondedBalance)}{" "}
-                        veTRUST
-                      </strong>
-                    </div>
-                    <div className="detail-row emissions-row">
-                      <span>
-                       Adjusted emissions
-                      <InfoTip text="The reward allocation for the selected epoch after applying system utilization. This is not the amount already claimed by users." />
-                      </span>
-                      <strong>
-                        {loadingEpoch
-                          ? "..."
-                          : epochEmissions !== null
-                            ? formatTrust(epochEmissions)
-                            : "N/A"}
-                      </strong>
-                    </div>
-
-                    <div className="detail-row">
-                      <span>
-                        Current APY (now){" "}
-                        <InfoTip text="The network's real annualized rate right now, based on current utilization. Not epoch-specific." />
-                      </span>
-                      <strong>
-                        <AnimatedNumber
-                          value={liveData.currentApyPercent}
-                          decimals={1}
-                          suffix="%"
-                        />
-                      </strong>
-                    </div>
-
-                    <div className="detail-row">
-                      <span>
-                        Maximum APY (now){" "}
-                        <InfoTip text="The ceiling rate. What everyone would earn if the network hit 100% utilization." />
-                      </span>
-                      <strong>
-                        <AnimatedNumber
-                          value={liveData.maxApyPercent}
-                          decimals={1}
-                          suffix="%"
-                        />
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="epoch-footer">
-                  <div>
-                    <span>Epoch ends</span>
-                    <strong>{formatDate(liveData.epochEndTimestamp)}</strong>
-                  </div>
-                  <div className="epoch-countdown">
-                    <span>Time remaining</span>
-                    <strong>{countdownText}</strong>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          <div className="dashboard-card calculator-card" id="calculator">
-            <div className="card-header">
-              <div>
-                <span className="section-label">CALCULATOR</span>
-                <h2>Build your lock</h2>
-              </div>
-              <div className="calculator-live">
-                <span
-                  className="status-dot"
-                  style={{
-                    backgroundColor: networkStatusColor,
-                    boxShadow: 'none',
-                  }}
-                ></span>
-                {!liveData
-                  ? 'Inputs unavailable'
-                  : networkIsStale
-                    ? 'Stale inputs'
-                    : 'Live inputs'}
-              </div>
-            </div>
-
-            <div className="calculator-form">
-              <div className="field">
-                <label>
-                  Amount<span>TRUST</span>
-                </label>
-                <div className="input-wrap">
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={amount}
-                    aria-invalid={!amountValid}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <span>TRUST</span>
-                </div>
-              </div>
-
-              <div className="field">
-                <label>
-                  Lock duration
-                  <InfoTip text="Confirmed live: max lock is 2 years. Longer locks give more bonded weight." />
-                </label>
-                <div className="custom-select-wrap">
-                  <button
-                    type="button"
-                    className="custom-select-trigger"
-                    onClick={() => setShowLockDropdown((v) => !v)}
-                    onBlur={() =>
-                      setTimeout(() => setShowLockDropdown(false), 150)
-                    }
-                  >
-                    <span>
-                      {
-                        LOCK_OPTIONS.find(
-                          (d) => d.seconds === selectedLockSeconds,
-                        )?.label
-                      }
-                    </span>
-                    <span className="select-arrow">▾</span>
-                  </button>
-                  {showLockDropdown && (
-                    <div className="custom-select-list">
-                      {LOCK_OPTIONS.map((d) => (
-                        <button
-                          key={d.seconds}
-                          type="button"
-                          className={`custom-select-option ${d.seconds === selectedLockSeconds ? "selected" : ""}`}
-                          onMouseDown={() => {
-                            setSelectedLockSeconds(d.seconds);
-                            setShowLockDropdown(false);
-                          }}
-                        >
-                          {d.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="field utilization-field">
-                <div className="field-label-row">
-                  <label>Personal utilization</label>
-                  <strong className="utilization-value">
-                    {personalUtilization}% requested; {effectivePersonalUtilization === null
-                      ? "effective unavailable"
-                      : effectivePersonalUtilization + "% effective"}
-                  </strong>
-                </div>
+        </footer>
+    }>
+      {page === "dashboard" && <NetworkDashboard data={liveData} now={now} loading={loadingLiveData} stale={networkIsStale} />}
+      {page === "calculator" && <LockCalculator data={liveData} stale={networkIsStale} />}
+      {page === "position" && <section className="ob-page">
+          <div className="ob-card oa-wallet" id="wallet">
+            {!walletData && <div className="ob-head"><div><h2>Check your position</h2><p className="ob-muted">Enter a public address or name. No wallet connection or signature required.</p></div></div>}
+            {walletData && <div className="oa-wallet-header"><div><span className="ob-caption">Selected wallet · Epoch {walletData.epochUsed}</span><strong title={resolvedAddress}>{resolvedAddress ? shortenAddress(resolvedAddress) : walletInput}</strong></div><div className="oa-toolbar"><button className="ob-refresh" onClick={()=>{setRefreshVersion(v=>v+1)}} disabled={loadingWallet||!liveData}>Refresh position</button><button className="ob-refresh" onClick={handleClearWallet}>Change / clear</button></div></div>}
+            <div className="wallet-search" hidden={Boolean(walletData)}>
+              <div className="wallet-input-wrap" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setShowWalletDropdown(false); }}>
                 <input
-                  className="ember-range"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={personalUtilization}
-                  onChange={(e) => {
-                    setPersonalUtilization(Number(e.target.value));
-                  }}
-                />
-                <div className="range-labels">
-                  <span>0%</span>
-                  <span>
-                    Protocol floor: {personalFloorPercent ?? "—"}
-                    {personalFloorPercent !== null ? "%" : ""}
-                  </span>
-                  <span>100%</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="calculator-note">
-              <span className="note-icon">i</span>
-              <p>
-                Personal utilization affects how much of your eligible reward
-                you receive.
-                {personalFloorPercent !== null
-                  ? ` The current protocol floor is ${personalFloorPercent}%.`
-                  : " The protocol floor is currently unavailable."}
-              </p>
-            </div>
-          </div>
-
-          <div className="dashboard-card comparison-card">
-            <div className="card-header">
-              <div>
-                <span className="section-label">SCENARIOS</span>
-                <h2>Compare lock durations</h2>
-                <p>
-                  See how locking longer changes your bonded weight and
-                  estimated reward.
-                </p>
-              </div>
-              <div className="comparison-amount">
-                {amountValid ? amount + " TRUST" : "Invalid amount"}
-              </div>
-            </div>
-
-            {!amountValid && (
-              <div className="empty-state error">
-                Enter a non-negative decimal amount with no more
-                than 18 decimal places, within the protocol amount limit.
-              </div>
-            )}
-
-            <div className="comparison-list">
-              {LOCK_OPTIONS.map((d) => {
-                if (!liveData || !amountValid) return null;
-
-                const p = projectNewLock({
-                  amount,
-                  lockSeconds: d.seconds,
-                  liveData,
-                  personalUtilization,
-                });
-                const isSelected = d.seconds === selectedLockSeconds;
-                return (
-                  <button
-                    type="button"
-                    key={d.seconds}
-                    className={`comparison-row ${isSelected ? "selected" : ""}`}
-                    onClick={() => setSelectedLockSeconds(d.seconds)}
-                  >
-                    <div className="comparison-lock">
-                      <span
-                        className={`lock-indicator ${isSelected ? "selected" : ""}`}
-                      />
-                      <div>
-                        <strong>{d.label}</strong>
-                        {isSelected && <span>Selected</span>}
-                      </div>
-                    </div>
-                    <div className="comparison-stat bonded-stat">
-                      <span>
-                        Epoch-end weight{" "}
-                        <InfoTip text="Projected bonded weight at the end of the current epoch, accounting for weekly expiry rounding and time decay." />
-                      </span>
-                      <strong>
-                        <AnimatedNumber
-                          value={p.projectedVeTrust}
-                          decimals={2}
-                        />
-                      </strong>
-                    </div>
-                    <div className="comparison-stat">
-                      <span>Epoch-end share</span>
-                      <strong>
-                        <AnimatedNumber
-                          value={p.networkShare * 100}
-                          decimals={4}
-                          suffix="%"
-                        />
-                      </strong>
-                    </div>
-                    <div className="comparison-stat reward-stat">
-                      <span>Reward / epoch</span>
-                      <strong className="ember-text">
-                        <AnimatedNumber
-                          value={p.actualRewardPerEpoch}
-                          decimals={4}
-                          suffix=" TRUST"
-                        />
-                      </strong>
-                    </div>
-                    <div className="comparison-stat apy-stat">
-                      <span>Annualized reference</span>
-                      <strong>
-                        <AnimatedNumber
-                          value={p.annualizedApyPercent}
-                          decimals={2}
-                          suffix="%"
-                        />
-                      </strong>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="comparison-footer">
-              <span>
-                Simulates a new independent lock at the snapshot time. Uses projected epoch-end weight, adjusted emissions and assumed utilization. Unlock dates are rounded down to whole weeks.
-              </span>
-              <span>Annualized references assume unchanged conditions and are not forecasts or guaranteed returns.</span>
-            </div>
-          </div>
-
-          <div className="dashboard-card wallet-dashboard-card" id="wallet">
-            <div className="card-header">
-              <div>
-                <span className="section-label">YOUR POSITION</span>
-                <h2>Check your real position</h2>
-                <p>Pull your bonding and reward data from TrustBonding.</p>
-              </div>
-              {walletData && (
-                <div className="wallet-live-tag">
-                  <span className="status-dot"></span>On-chain
-                </div>
-              )}
-            </div>
-
-            <div className="wallet-search">
-              <div className="wallet-input-wrap">
-                <input
+                  aria-label="Wallet address, ENS or TNS name"
+                  autoComplete="off"
+                  spellCheck={false}
                   type="text"
                   placeholder="0x... / name.eth / name.trust"
                   value={walletInput}
                   onChange={(e) => {
+                    walletRequest.current += 1;
+                    restoreAttempted.current = true;
+                    storeSelectedWallet(browserStorage(), "");
+                    historySession.clear();
                     setWalletInput(e.target.value);
+                    setWalletData(null);
+                    setResolvedAddress(null);
+                    setWalletError(null);
+                    setLoadingWallet(false);
                     setShowWalletDropdown(true);
                   }}
                   onFocus={() => setShowWalletDropdown(true)}
-                  onBlur={() =>
-                    setTimeout(() => setShowWalletDropdown(false), 150)
-                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !loadingWallet && liveData) handleCheckWallet();
+                    if (e.key === "Escape") setShowWalletDropdown(false);
+                  }}
                 />
                 {showWalletDropdown && filteredRecentWallets.length > 0 && (
                   <div className="wallet-dropdown">
                     {filteredRecentWallets.map((entry) => (
                       <button
                         key={entry}
-                        onMouseDown={() => handleCheckWallet(entry)}
+                        type="button"
+                        disabled={loadingWallet || !liveData}
+                        onClick={() => handleCheckWallet(entry)}
                       >
                         {entry}
                       </button>
@@ -951,9 +354,11 @@ function App() {
               </button>
             </div>
 
-            {walletError && <div className="wallet-error">{walletError}</div>}
+            {!walletData && walletInput && <button type="button" className="clear-button" onClick={handleClearWallet}>Clear wallet</button>}
+            {walletError && <div className="wallet-error" role="alert">{walletError}</div>}
+            {loadingWallet && <p role="status" className="empty-state">Reading wallet position...</p>}
 
-            {!walletData && !walletError && (
+            {!walletData && !walletError && !loadingWallet && (
               <div className="wallet-empty">
                 <div className="empty-icon">◎</div>
                 <div>
@@ -966,25 +371,10 @@ function App() {
               </div>
             )}
 
-            {walletData && !walletError && liveData && (
-              <div className="wallet-position">
-                <div className="wallet-summary">
-                  <div>
-                    <span>
-                      Wallet snapshot · Epoch {walletData.epochUsed}
-                    </span>
-                    <strong>
-                      {resolvedAddress
-                        ? shortenAddress(resolvedAddress)
-                        : walletInput}
-                    </strong>
-                    <span>Snapshot block: {walletData.blockNumber}</span>
-                  </div>
-                  <button className="clear-button" onClick={handleClearWallet}>
-                    Clear
-                  </button>
-                </div>
-
+          </div>
+            {walletData && !walletError && liveData && <PositionTabs route={route} />}
+            {route === "position/overview" && walletData && !walletError && liveData && (
+              <div className="wallet-position oa-position-overview">
                 <div className="wallet-stat-grid">
                   <div className="wallet-stat">
                     <span>Locked TRUST</span>
@@ -997,7 +387,7 @@ function App() {
                     </strong>
                   </div>
                   <div className="wallet-stat">
-                    <span>Bonded weight</span>
+                    <span>Bonded weight (veTRUST)</span>
                     <strong>
                       <AnimatedNumber
                         value={walletData.bondedWeight}
@@ -1052,19 +442,7 @@ function App() {
                       />
                     </strong>
                   </div>
-                  <div className="wallet-stat">
-                    <span>
-                      Max potential reward{" "}
-                      <InfoTip text="What you'd earn this epoch at 100% Personal Utilization. Your actual reward is scaled down by your real utilization." />
-                    </span>
-                    <strong>
-                      <AnimatedNumber
-                        value={walletData.maxPotentialReward}
-                        decimals={2}
-                        suffix=" TRUST"
-                      />
-                    </strong>
-                  </div>
+
                   <div className="wallet-stat highlight">
                     <span>
                       Estimated epoch reward
@@ -1078,115 +456,36 @@ function App() {
                       />
                     </strong>
                   </div>
-                  <div className="wallet-stat">
-                    <span>
-                      Outstanding reward entitlement
-                      <InfoTip text="The contract-reported outstanding reward for the previous epoch. Actual claiming remains subject to protocol conditions." />
-                    </span>
-                    <strong>
-                      <AnimatedNumber
-                        value={walletData.claimableNow}
-                        decimals={4}
-                        suffix=" TRUST"
-                      />
-                    </strong>
-                  </div>
+
                 </div>
               </div>
             )}
 
             {walletData && !walletError && liveData && resolvedAddress && (
               <>
+                {route === "position/rewards" && <div className="oa-reward-layout">
+                <UtilizationAssistant
+                key={resolvedAddress + ":" + walletData.epochUsed}
+                address={resolvedAddress}
+                epochUsed={walletData.epochUsed}
+                blockNumber={walletData.blockNumber}
+              />
                 <ClaimIntelligence
-                  key={"claim:" + resolvedAddress + ":" + walletData.epochUsed + ":" + walletData.blockNumber}
+                  key={"claim:" + resolvedAddress + ":" + walletData.epochUsed}
                   address={resolvedAddress}
                   epochUsed={walletData.epochUsed}
                   blockNumber={walletData.blockNumber}
                   currentEpoch={liveData.currentEpoch}
-                  networkIsStale={networkIsStale}
+                  networkIsStale={walletIsStale}
                   now={now}
                 />
-                <UtilizationAssistant
-                key={resolvedAddress + ":" + walletData.epochUsed + ":" + walletData.blockNumber}
-                address={resolvedAddress}
-                epochUsed={walletData.epochUsed}
-                blockNumber={walletData.blockNumber}
-                currentEpoch={liveData.currentEpoch}
-                networkIsStale={networkIsStale}
-              />
+                </div>}
+                {route === "position/analytics" && <Suspense fallback={<p role="status">Opening personal analytics…</p>}><ObsidianPersonal key={resolvedAddress} history={personalHistory} epochUsed={walletData.epochUsed}/></Suspense>}
               </>
             )}
-          </div>
-
-          <div className="dashboard-card analytics-card" id="analytics">
-            <EpochExplorer liveData={liveData} networkIsStale={networkIsStale} />
-          </div>
-        </section>
-
-        <footer className="dashboard-footer">
-          <div>
-            <span
-              className="status-dot"
-              style={{
-                backgroundColor: networkStatusColor,
-                boxShadow: 'none',
-              }}
-            ></span>
-            {networkStatusText}
-          </div>
-          <div className="footer-links">
-            <a
-              href="/legal/privacy.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Privacy
-            </a>
-            <a
-              href="/legal/terms.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Terms
-            </a>
-            <a
-              href="/legal/storage.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Local storage
-            </a>
-          </div>
-        </footer>
-      </main>
-
-      <nav className="mobile-nav">
-        <a
-          href="#dashboard"
-          className={`mobile-nav-item ${activeSection === "dashboard" ? "active" : ""}`}
-        >
-          <span>⌂</span>Dashboard
-        </a>
-        <a
-          href="#calculator"
-          className={`mobile-nav-item ${activeSection === "calculator" ? "active" : ""}`}
-        >
-          <span>⌘</span>Calculator
-        </a>
-        <a
-          href="#wallet"
-          className={`mobile-nav-item ${activeSection === "wallet" ? "active" : ""}`}
-        >
-          <span>◎</span>Wallet
-        </a>
-        <a
-          href="#analytics"
-          className={`mobile-nav-item ${activeSection === "analytics" ? "active" : ""}`}
-        >
-          <span>⌁</span>Analytics
-        </a>
-      </nav>
-    </div>
+      </section>}
+      {page === "network" && <Suspense fallback={<p role="status">Opening network analytics…</p>}><ObsidianNetwork history={networkHistory} route={route}/></Suspense>}
+    </Workspace>
   );
 }
 

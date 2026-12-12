@@ -12,7 +12,7 @@ export function deadlineState(deadline, now) {
   const remaining = Math.max(0, deadline - now)
   return { remaining, ended: remaining === 0, urgent: remaining > 0 && remaining <= 48 * 3600000 }
 }
-export async function loadClaimSnapshot({ read, getBlock, address, epoch, blockNumber }) {
+export async function loadClaimSnapshot({ read, getBlock, address, epoch, blockNumber, includeHistory = true }) {
   const [current, block, deadline, paused, reported] = await Promise.all([
     read('currentEpoch', [], blockNumber), getBlock(blockNumber), read('epochTimestampEnd', [epoch], blockNumber),
     read('paused', [], blockNumber), read('getUserCurrentClaimableRewards', [address], blockNumber),
@@ -34,7 +34,7 @@ export async function loadClaimSnapshot({ read, getBlock, address, epoch, blockN
   const prev = await record(epoch - 1n)
   const result = claimStatus({ ...prev, deadline, timestamp: block.timestamp, reported, paused })
   const history = []
-  for (let e = epoch - 2n; e >= 0n && history.length < 3; e--) {
+  for (let e = epoch - 2n; includeHistory && e >= 0n && history.length < 3; e--) {
     try { const row = await record(e); history.push({ ...row, status: row.claimed > 0n ? 'claimed' : row.reward > 0n ? 'expired' : 'none' }) }
     catch { history.push({ epoch: e, status: 'unavailable' }) }
   }

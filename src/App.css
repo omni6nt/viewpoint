@@ -1627,3 +1627,54 @@ button {
     max-width: 300px;
   }
 }
+/* Pre-grant interface cleanup. Preserve the existing black/ember identity. */
+:root { color-scheme: dark; --text-muted: #a1a1a1; }
+.snapshot-info { font-size: 12px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+.section-label { font-size: 11px; letter-spacing: .13em; }
+.card-header h2, .epoch-explorer h2 { font-size: 20px; color: var(--text); line-height: 1.35; }
+.card-header p, .calculator-note p, .comparison-footer { font-size: 12px; line-height: 1.6; }
+.field > label, .field-label-row label, .wallet-stat span { font-size: 12px; }
+.field-label-row { flex-wrap: wrap; gap: 6px; }
+.input-wrap input, .field select, .wallet-input-wrap input { font-size: 16px; }
+.input-wrap input[aria-invalid="true"] { border-color: #e58a6d; }
+.wallet-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.wallet-stat { min-width: 0; min-height: 86px; gap: 8px; border-radius: 6px; }
+.wallet-stat strong { color: var(--text); font-size: 14px; line-height: 1.4; }
+.intelligence-panel { display: grid; gap: 14px; margin-top: 24px; padding: 18px; border: 1px solid var(--border-strong); border-radius: 12px; text-align: left; }
+.intelligence-panel.epoch-explorer { margin: 0; padding: 0; border: 0; }
+.intelligence-panel h2, .intelligence-panel h3, .intelligence-panel h4 { margin: 0; color: var(--text); font-weight: 650; }
+.intelligence-panel h3 { font-size: 18px; }
+.intelligence-panel h4 { font-size: 14px; }
+.intelligence-panel p, .history-context p { color: var(--text-soft); font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.intelligence-note, .history-context { border: 1px solid var(--border-strong); padding: 12px; border-radius: 9px; background: var(--surface-raised); }
+.history-context { margin-top: 16px; }
+.history-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+.history-actions a { font-size: 13px; color: var(--ember-bright); }
+.secondary-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 9px 14px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: 8px; color: var(--text); font-size: 13px; text-align: center; width: fit-content; max-width: 100%; }
+.secondary-button:hover:not(:disabled) { border-color: var(--ember); color: var(--ember-bright); }
+.secondary-button:disabled { opacity: .5; cursor: not-allowed; }
+.epoch-details, .precision-details { padding: 12px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-raised); overflow-wrap: anywhere; }
+.epoch-details summary, .precision-details summary { color: var(--text); cursor: pointer; min-height: 32px; font-size: 14px; font-weight: 600; }
+.epoch-details[open] > summary, .precision-details[open] > summary { margin-bottom: 12px; }
+.precision-details dl { margin: 0; display: grid; gap: 8px; font-size: 12px; }
+.precision-details dt { color: var(--text-muted); }
+.precision-details dd { margin: 4px 0 0; font-family: ui-monospace, monospace; user-select: text; overflow-wrap: anywhere; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--ember-bright); outline-offset: 3px; }
+@media (max-width: 1150px) { .wallet-stat-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 850px) {
+  .comparison-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .comparison-lock { grid-column: 1 / -1; }
+  .comparison-row.selected .apy-stat, .comparison-row.selected .share-stat { display: flex; }
+  .mobile-nav-item { font-size: 10px; }
+}
+@media (max-width: 600px) {
+  .intelligence-panel { padding: 12px; }
+  .card-header { flex-wrap: wrap; gap: 10px; }
+  .wallet-stat strong { font-size: 13px; }
+  .comparison-footer { gap: 10px; }
+}
+@media (max-width: 400px) { .wallet-stat-grid { grid-template-columns: minmax(0,1fr); } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

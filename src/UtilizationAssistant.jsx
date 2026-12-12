@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { AnimatedText } from './AnimatedNumber.jsx'
 import { formatUnits, parseAbi } from 'viem'
 import { client, TRUST_BONDING_ADDRESS } from './intuition.js'
 import { loadUtilizationSnapshot } from './utilizationAssistant.js'
+import { formatDisplayAmount, exactDisplayAmount } from './displayAmounts.js'
 
 const bondingAbi = parseAbi([
   'function currentEpoch() view returns (uint256)',
@@ -15,21 +17,21 @@ const vaultAbi = parseAbi(['function getUserUtilizationInEpoch(address,uint256) 
 const readBonding = (functionName, args, blockNumber) => client.readContract({ address: TRUST_BONDING_ADDRESS, abi: bondingAbi, functionName, args, blockNumber })
 const readVault = (address, functionName, args, blockNumber) => client.readContract({ address, abi: vaultAbi, functionName, args, blockNumber })
 const percent = value => `${formatUnits(value, 2)}%`
-const token = value => value === null ? 'Not applicable' : `${formatUnits(value, 18)} TRUST`
+const token = value => value == null ? 'Not applicable' : formatDisplayAmount(value)
 const reasons = {
   bootstrap: 'The first two epochs use full utilization automatically.',
   full: 'Your utilization ratio is already at 100% in this snapshot.',
-  'zero-target-prior-eligible': 'The previous epoch had eligible rewards but no claimed rewards. Under the current rule, additional activity alone cannot raise the ratio above the floor.',
+  'zero-target-prior-eligible': 'The previous epoch had eligible rewards but no claimed rewards. Under the current rule, additional activity alone cannot raise the ratio above the minimum.',
   'positive-change-required': 'There is no previous claim target or previous eligible reward. A strictly positive net activity change is required for full utilization.',
-  'non-positive-change': 'Your qualifying activity has not increased compared with the previous epoch. The protocol floor applies.',
+  'non-positive-change': 'Your qualifying activity has not increased compared with the previous epoch. Your utilization stays at the minimum.',
   'below-target': 'Your net activity increase is below the previous epoch claimed reward target.',
 }
 
-function Metric({ label, value }) {
-  return <div className="wallet-stat" style={{ overflowWrap: 'anywhere', minWidth: 0 }}><span>{label}</span><strong>{value}</strong></div>
+function Metric({ label, value, raw }) {
+  return <div className="wallet-stat" style={{ overflowWrap: 'anywhere', minWidth: 0 }}><span>{label}</span><strong title={raw == null ? undefined : exactDisplayAmount(raw)}><AnimatedText value={value}/></strong></div>
 }
 
-export function UtilizationAssistant({ address, epochUsed, blockNumber, currentEpoch, networkIsStale }) {
+export function UtilizationAssistant({ address, epochUsed, blockNumber }) {
   const [state, setState] = useState({ status: 'loading' })
   useEffect(() => {
     let cancelled = false
@@ -41,34 +43,15 @@ export function UtilizationAssistant({ address, epochUsed, blockNumber, currentE
       })
     return () => { cancelled = true }
   }, [address, epochUsed, blockNumber])
-  const oldEpoch = Number(epochUsed) !== currentEpoch
   return (
-    <section aria-label="Utilization assistant" style={{ margin: '20px 0', display: 'grid', gap: '12px' }}>
-      <div><span className="section-label">UTILIZATION ASSISTANT</span><h3>Understand your reward ratio</h3></div>
-      <p>Epoch {epochUsed} · Block {blockNumber}. Check your position again to update this snapshot.</p>
-      {(oldEpoch || networkIsStale) && <div className="empty-state">This snapshot may no longer reflect current conditions.</div>}
-      {state.status === 'loading' && <p role="status">Reading qualifying activity at the wallet snapshot...</p>}
-      {state.status === 'error' && <p role="status" className="wallet-error">Activity details unavailable or could not be verified. Your other wallet results remain separate. Check your position again to retry.</p>}
+    <section aria-label="Utilization assistant" className="intelligence-panel">
+      <div><h3>Maximize your epoch reward</h3></div>
+      {state.status === 'loading' && <p role="status">Reading qualifying activity…</p>}
+      {state.status === 'error' && <p role="status" className="wallet-error">Activity details unavailable. Retrying with the next update.</p>}
       {state.status === 'ready' && <>
-        <div className="wallet-stat-grid">
-          <Metric label="Personal utilization" value={percent(state.data.ratio)} />
-          <Metric label="Protocol floor" value={percent(state.data.floor)} />
-          <Metric label="Previous epoch activity" value={token(state.data.previousActivity)} />
-          <Metric label="Current epoch activity" value={token(state.data.currentActivity)} />
-          <Metric label="Net activity change" value={token(state.data.delta)} />
-          <Metric label="Target (previous claimed rewards)" value={token(state.data.target)} />
-          <Metric label="Additional net activity for 100%" value={state.data.remaining === null ? 'Not attainable by activity alone' : token(state.data.remaining)} />
-          <Metric label="Estimated reward at current ratio" value={token(state.data.reward)} />
-          <Metric label="Eligible reward before personal utilization" value={token(state.data.eligible)} />
-        </div>
-        <p>{reasons[state.data.reason]}</p>
-        {state.data.eligible === 0n ? <p>No eligible reward at this snapshot. Increasing the utilization ratio alone would not create a positive reward.</p> : <>
-          <h4>Reward scenarios at unchanged eligibility</h4>
-          <div className="wallet-stat-grid">
-            {state.data.scenarios.map(s => <Metric key={s.ratio.toString()} label={`At ${percent(s.ratio)}`} value={token(s.reward)} />)}
-          </div>
-        </>}
-        <p>Activity is contract-accounted net change, not a recommended spend or transaction amount. Fees, other activity, changing emissions and bonded weight may affect results. These read-only estimates are not guaranteed rewards.</p>
+        <div className="oa-reward-target"><span className="ob-caption">Additional TRUST activity needed for 100% utilization</span><div className="ob-value ob-accent"><AnimatedText value={state.data.remaining === null ? 'Not attainable by activity alone' : token(state.data.remaining)}/></div><p className="ob-muted">Additional net qualifying vault activity, not an amount to stake or spend.</p><div className="ob-head"><span>Current personal utilization</span><strong className="vp-util-value"><AnimatedText value={percent(state.data.ratio)}/></strong></div><div className="ob-progress" role="progressbar" aria-label="Personal utilization" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(state.data.ratio)/100}><div style={{width:percent(state.data.ratio)}}/></div><p className="ob-muted">{reasons[state.data.reason]}</p></div>
+        <div className="oa-detail-grid"><Metric label="Estimated current reward" value={token(state.data.reward)} raw={state.data.reward}/><Metric label="Reward at 100% utilization" value={token(state.data.eligible)} raw={state.data.eligible}/></div>
+        <details className="ob-method"><summary>Calculation details</summary><div className="wallet-stat-grid"><Metric label="Previous epoch qualifying activity" value={token(state.data.previousActivity)}/><Metric label="Current epoch qualifying activity" value={token(state.data.currentActivity)}/><Metric label="Net activity change" value={token(state.data.delta)}/><Metric label="Utilization target" value={token(state.data.target)}/></div><p>Qualifying activity is the cumulative net activity recorded in Intuition vaults, not your locked TRUST. The change is the current epoch balance minus the previous epoch balance. The utilization target is based on the previous reward you claimed.</p></details>
       </>}
     </section>
   )
