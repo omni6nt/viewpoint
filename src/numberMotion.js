@@ -1,7 +1,19 @@
 // Presentation only. Interpolate already formatted values, never contract inputs.
 export const COUNT_UP_MS = 380
+// Split only formatted monetary values, not prose, labels, dates or statuses.
+export function splitTokenAmount(value) {
+  const text = String(value ?? 'Unavailable')
+  const match = /^([+−-]?<?[\p{Nd}][\p{Nd}.,\u00a0\u202f]*(?:[KMBT])?) (TRUST|veTRUST)$/u.exec(text)
+  return match ? { number: match[1], unit: match[2] } : null
+}
+export function withTokenUnit(value, unit) {
+  const text = String(value ?? 'Unavailable')
+  if (unit !== 'TRUST' && unit !== 'veTRUST') return text
+  const candidate = `${text} ${unit}`
+  return splitTokenAmount(candidate) ? candidate : text
+}
 export function parseMotionText(text) {
-  const match = /^([+−-]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?( ?(?:TRUST|veTRUST|%|[KMBT]))?$/.exec(String(text))
+  const match = /^([+−-]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?( ?(?:[KMBT] (?:TRUST|veTRUST)|TRUST|veTRUST|%|[KMBT]))?$/.exec(String(text))
   if (!match) return null
   const [, sign, whole, fraction = '', suffix = ''] = match
   if (fraction.length > 18 || whole.length > 80) return null

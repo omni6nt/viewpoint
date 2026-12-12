@@ -342,6 +342,7 @@ function App() {
                       <AnimatedNumber
                         value={walletData.bondedWeight}
                         decimals={2}
+                        suffix=" veTRUST"
                       />
                     </strong>
                   </div>

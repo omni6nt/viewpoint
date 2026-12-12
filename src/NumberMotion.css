@@ -20,3 +20,20 @@
   .vp-chart-bar, .vp-chart-line, .vp-chart-dot, .ob-progress > div, .lp-bar > div, .vp-util-ring { animation: none !important; transition: none !important; }
 }
 .vp-motion-visual { margin: 0 !important; padding: 0 !important; }
+
+/* Shared monetary typography. Keep units legible even in compact tables. */
+.vp-token-unit {
+  display: inline !important;
+  font-family: inherit !important;
+  font-size: max(10px, .4em) !important;
+  font-weight: 500 !important;
+  color: #aaa !important;
+  letter-spacing: 0 !important;
+  line-height: inherit;
+  vertical-align: baseline;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  margin: 0 !important;
+  padding: 0 !important;
+}

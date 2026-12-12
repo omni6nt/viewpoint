@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COUNT_UP_MS, motionTextAt, parseMotionText } from './numberMotion.js'
+import { COUNT_UP_MS, motionTextAt, parseMotionText, splitTokenAmount, withTokenUnit } from './numberMotion.js'
 
 test('count-up starts at zero and settles on exact displayed reward within 400ms', () => {
   assert.ok(COUNT_UP_MS <= 400)
@@ -32,4 +32,27 @@ test('signed and compact display amounts preserve formatting at completion', () 
   assert.equal(motionTextAt('+12.5%', 1), '+12.5%')
   assert.equal(motionTextAt('23.1M', 0), '0.0M')
   assert.equal(motionTextAt('23.1M', 1), '23.1M')
+})
+
+test('token units separate without changing numeric content or official notation', () => {
+  assert.deepEqual(splitTokenAmount('37,297.31 TRUST'), {number:'37,297.31',unit:'TRUST'})
+  assert.deepEqual(splitTokenAmount('27.2M veTRUST'), {number:'27.2M',unit:'veTRUST'})
+  assert.deepEqual(splitTokenAmount('−<0.0001 TRUST'), {number:'−<0.0001',unit:'TRUST'})
+  assert.deepEqual(splitTokenAmount('1.234,56 TRUST'), {number:'1.234,56',unit:'TRUST'})
+  assert.deepEqual(splitTokenAmount('0 TRUST'), {number:'0',unit:'TRUST'})
+})
+test('non-token values and unavailable states are not turned into amounts', () => {
+  for(const text of ['Unavailable','—','Loading…','Not settled yet','25%','Locked TRUST','1 year','1 TRUST extra']) assert.equal(splitTokenAmount(text),null)
+  for(const text of ['Unavailable','—','Loading…','Not settled yet']) assert.equal(withTokenUnit(text,'TRUST'),text)
+  assert.equal(withTokenUnit('27.2M','TRUST'),'27.2M TRUST')
+  assert.equal(withTokenUnit('27.2M TRUST','TRUST'),'27.2M TRUST')
+  assert.equal(withTokenUnit('25%',undefined),'25%')
+})
+test('compact token count-up preserves scale and never mixes distinct units', () => {
+  assert.equal(motionTextAt('27.2M TRUST',0),'0.0M TRUST')
+  assert.equal(motionTextAt('27.2M TRUST',0,'26.0M TRUST'),'26.0M TRUST')
+  assert.equal(motionTextAt('27.2M veTRUST',0,'26.0M TRUST'),'0.0M veTRUST')
+  assert.equal(motionTextAt('27.2M TRUST',0,'26.0K TRUST'),'0.0M TRUST')
+  assert.equal(motionTextAt('27.2M TRUST',1),'27.2M TRUST')
+  assert.equal(splitTokenAmount(motionTextAt('27.2M TRUST',.5)).unit,'TRUST')
 })

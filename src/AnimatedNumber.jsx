@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { COUNT_UP_MS, motionTextAt, parseMotionText } from './numberMotion.js'
+import { COUNT_UP_MS, motionTextAt, parseMotionText, splitTokenAmount } from './numberMotion.js'
 import './NumberMotion.css'
 
 // Frame state is local to the value; no chart, RPC or parent updates are triggered.
@@ -28,11 +28,18 @@ export function useAnimatedText(value) {
   return frame?.target === text ? frame.display : motionTextAt(text, 0, frame?.display)
 }
 
+// Static token values use exactly the same unit treatment as animated values.
+export function TokenText({ value }) {
+  const text = String(value ?? 'Unavailable')
+  const parts = splitTokenAmount(text)
+  return parts ? <>{parts.number}{' '}<span className="vp-token-unit">{parts.unit}</span></> : text
+}
+
 export function AnimatedText({ value }) {
   const text = String(value ?? 'Unavailable')
   const displayed = useAnimatedText(text)
-  if (!parseMotionText(text)) return text
-  return <><span className="vp-motion-visual" aria-hidden="true">{displayed}</span><span className="vp-motion-final">{text}</span></>
+  if (!parseMotionText(text)) return <TokenText value={text}/>
+  return <><span className="vp-motion-visual" aria-hidden="true"><TokenText value={displayed}/></span><span className="vp-motion-final"><TokenText value={text}/></span></>
 }
 
 export function AnimatedNumber({ value, decimals = 2, suffix = '', prefix = '' }) {
