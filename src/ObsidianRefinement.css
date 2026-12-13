@@ -32,3 +32,10 @@
 .vp-wallet-dropdown .vp-wallet-remove{text-align:center;font-size:19px;color:#b4b4b4}
 .vp-wallet-dropdown .vp-wallet-clear-history{border-top:1px solid #333;width:100%;padding:10px 14px;font-size:12px;color:#ff9c79}
 .vp-wallet-no-match{margin:0;padding:12px 14px;font-size:12px;color:#b4b4b4}
+
+/* One shared refresh control; keep the busy label readable and stable. */
+.vp-refresh-control{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:126px;white-space:nowrap}
+.vp-refresh-control[aria-busy=true]{opacity:1;color:#eee;cursor:progress}
+.vp-refresh-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;font-size:18px;line-height:1}
+.vp-refresh-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:480px){.vp-refresh-control{min-width:114px;padding-inline:9px}}

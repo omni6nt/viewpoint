@@ -28,21 +28,21 @@ const readController = (address, functionName, args, blockNumber) => client.read
 const amount = n => formatDisplayAmount(n)
 const date = n => new Date(Number(n)*1000).toLocaleString()
 function Metric({ label, value, raw, unit = 'TRUST' }) { return <div className="wallet-stat" style={{minWidth:0,overflowWrap:'anywhere'}}><span>{label}</span><strong title={raw == null ? undefined : exactDisplayAmount(raw,unit)}><AnimatedText value={value}/></strong></div> }
-export function ClaimIntelligence({address, epochUsed, blockNumber, currentEpoch, networkIsStale, now}) {
+export function ClaimIntelligence({address, epochUsed, blockNumber, currentEpoch, networkIsStale, now, refreshVersion=0, onSettled}) {
   const [state,setState] = useState({status:'loading'})
   useEffect(() => {
     let cancelled = false
     Promise.resolve().then(() => loadClaimSnapshot({read, getBlock: b => client.getBlock({blockNumber:b}), address, epoch:BigInt(epochUsed), blockNumber:BigInt(blockNumber), includeHistory:false}))
-      .then(data => {if (!cancelled) setState({status:'ready',data})})
-      .catch(() => {console.error('Claim details unavailable:'); if (!cancelled) setState({status:'error'})})
+      .then(data => {if (!cancelled) {setState({status:'ready',data,refreshVersion,blockNumber});onSettled?.(refreshVersion)}})
+      .catch(() => {console.error('Claim details unavailable:'); if (!cancelled) {setState({status:'error',refreshVersion,blockNumber});onSettled?.(refreshVersion)}})
     return () => {cancelled=true}
-  },[address,epochUsed,blockNumber])
+  },[address,epochUsed,blockNumber,refreshVersion,onSettled])
   const data=state.data
   const countdown=data ? deadlineState(Number(data.deadline)*1000,now) : null
   const stale=networkIsStale || Number(epochUsed)!==currentEpoch || countdown?.ended
   return <section aria-label="Claim intelligence" className="intelligence-panel">
     <div><h3>Previous epoch rewards</h3></div>
-    {state.status==='loading' && <p role="status">Checking claim history...</p>}
+    {(state.status==='loading'||state.refreshVersion!==refreshVersion||state.blockNumber!==blockNumber) && <p role="status">Checking claim history...</p>}
     {state.status==='error' && <p role="status" className="wallet-error">Claim details unavailable. No zero values have been substituted.</p>}
     {data && <><div className="ob-head"><span className="ob-muted">{data.status==='first'?'No previous epoch':`Epoch ${data.epoch}`}</span><span className="ob-badge">{stale&&data.status==='open'?'Last known':({claimed:'Claimed',open:'Available',none:'No reward due',paused:'Paused',first:'Not applicable'}[data.status])}</span></div>
       {data.status!=='first' && <div className="wallet-stat-grid oa-claim-grid">

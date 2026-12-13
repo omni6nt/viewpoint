@@ -36,7 +36,7 @@ async function personalJob({address,epoch,blockNumber,signal,progress,previous})
 }
 // Owned by App, not the routes. Navigating between views cannot cancel a job.
 function useHistoryJob({identity,address,epoch,block,refreshVersion,job,delay}){
-  const [state,setState]=useState(empty),[retry,setRetry]=useState(0),latest=useRef({epoch,block}),verified=useRef(null)
+  const [state,setState]=useState(empty),[retry,setRetry]=useState(0),[completedRefresh,setCompletedRefresh]=useState(0),latest=useRef({epoch,block}),verified=useRef(null)
   useEffect(()=>{latest.current={epoch,block}},[epoch,block])
   useEffect(()=>{
     if(verified.current?.identity!==identity)verified.current=null
@@ -46,30 +46,30 @@ function useHistoryJob({identity,address,epoch,block,refreshVersion,job,delay}){
       if(controller.signal.aborted)return
       const current=latest.current;if(current.block==null||current.epoch!==epoch)return
       const old=verified.current?.identity===identity?verified.current.data:null
-      const useOld=old?.epoch===BigInt(epoch)&&old.status==='partial'&&attempt<2
+      const useOld=old?.epoch===BigInt(epoch)&&old.status==='partial'&&attempt>0&&attempt<2
       const blockNumber=useOld?old.blockNumber:BigInt(current.block)
       const retain=old?.status==='ready'&&old.epoch===BigInt(epoch)
       if(!retain)setState(s=>({...(s.identity===identity&&s.epoch===BigInt(epoch)?s:empty),identity,status:'loading',epoch:BigInt(epoch),blockNumber,done:0,expected:Number(epoch)+1}))
       try{
         const next=await job({address,epoch:BigInt(epoch),blockNumber,signal:controller.signal,previous:old,progress:p=>{if(!controller.signal.aborted&&!retain)setState(s=>({...s,...p,identity,status:'loading',epoch:BigInt(epoch),blockNumber}))}})
         if(controller.signal.aborted)return
-        verified.current={identity,data:next};setState({...next,identity});attempt=next.status==='ready'?0:attempt+1
+        verified.current={identity,data:next};setState({...next,identity});setCompletedRefresh(refreshVersion);attempt=next.status==='ready'?0:attempt+1
         timer=setTimeout(run,next.status==='ready'?300000:45000)
       }catch{
         if(controller.signal.aborted)return
         // Do not retain unverified partial results after a failed anchor check.
-        setState({...((old?.epoch===BigInt(epoch)&&!controller.signal.aborted)?old:empty),identity,status:'error'});attempt++;timer=setTimeout(run,45000)
+        setState({...((old?.epoch===BigInt(epoch)&&!controller.signal.aborted)?old:empty),identity,status:'error'});setCompletedRefresh(refreshVersion);attempt++;timer=setTimeout(run,45000)
       }
     }
     timer=setTimeout(run,delay)
     return()=>{controller.abort();clearTimeout(timer)}
   },[identity,address,epoch,refreshVersion,job,delay,retry])
-  return {state:identity&&state.identity===identity?state:empty,retry:()=>setRetry(n=>n+1)}
+  return {state:identity&&state.identity===identity?state:empty,completedRefresh,retry:()=>setRetry(n=>n+1)}
 }
 export function usePersonalHistory(address,walletData,refreshVersion){return useHistoryJob({identity:address?.toLowerCase(),address,epoch:walletData?.epochUsed,block:walletData?.blockNumber,refreshVersion,job:personalJob,delay:250})}
 // The public database is separate from device-only wallet cache.
 export function useNetworkHistory(liveData,refreshVersion){
-  const [state,setState]=useState(()=>publicHistoryView(initialPublicDataset())),[retry,setRetry]=useState(0)
+  const [state,setState]=useState(()=>publicHistoryView(initialPublicDataset())),[retry,setRetry]=useState(0),[completedRefresh,setCompletedRefresh]=useState(0)
   const datasetRef=useRef(null), latest=useRef(null)
   const epoch=liveData?.currentEpoch,block=liveData?.blockNumber
   useEffect(()=>{latest.current={epoch,block}},[epoch,block])
@@ -101,17 +101,19 @@ export function useNetworkHistory(liveData,refreshVersion){
         datasetRef.current=result.dataset
         publicBoundaries=new Map(result.dataset.rows.map(r=>[r.epoch,r.endBlock]))
         setState(result.state)
+        setCompletedRefresh(refreshVersion)
         // The validated public dataset is the only payload passed to IndexedDB.
         await writePublicHistory(result.dataset)
         if(!signal.aborted)timer=setTimeout(()=>run(),result.state.status==='ready'?60000:30000)
       }catch{
         if(signal.aborted)return
         setState(old=>({...old,status:'cached',syncFailed:true}))
+        setCompletedRefresh(refreshVersion)
         timer=setTimeout(()=>run(forceReclaim),30000)
       }
     }
     void hydrate().then(()=>{if(!signal.aborted)timer=setTimeout(()=>run(true),250)})
     return()=>{controller.abort();clearTimeout(timer)}
   },[epoch,refreshVersion,retry])
-  return {state,retry:()=>setRetry(n=>n+1)}
+  return {state,completedRefresh,retry:()=>setRetry(n=>n+1)}
 }
