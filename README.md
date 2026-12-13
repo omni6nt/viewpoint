@@ -16,6 +16,8 @@ https://Viewpoint-omni.vercel.app/
 
 Viewpoint gives users a simpler way to understand what is happening with their $TRUST position and for new users to plan their stakes before checking the intuition portal.
 
+See the [architecture flowchart](./ARCHITECTURE.md) for the application and data flows.
+
 ### Calculator
 
 Estimate how different bonding conditions could affect your projected rewards and APY.
