@@ -1,4 +1,6 @@
-# Viewpoint
+# ViewPoint
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **TrustBonding intelligence for the Intuition ecosystem.**
 
@@ -68,6 +70,9 @@ Clone the repository:
 ```bash
 git clone https://github.com/omni6nt/Viewpoint.git
 cd Viewpoint
+pnpm install
+pnpm dev
+```
 
 ## Project Status
 
@@ -75,7 +80,19 @@ Viewpoint is actively being developed.
 
 The core dashboard, TrustBonding calculator, wallet position lookup, live network data, mobile interface, and deployment pipeline are currently live.
 
-Analytics and additional TrustBonding intelligence features are planned for future releases.
+Personal and network historical analytics, epoch comparisons, reward intelligence, public network history caching, device-local wallet history and unified refresh are also implemented.
+
+### Coming soon
+
+- **Network Intelligence** — expanded network-wide locking history, capital flows and upcoming unlocks.
+- **Advanced Simulator** — scenarios for existing lock changes, future bonded weight and rewards.
+- **ViewPoint AI** — a specialized, evidence-backed assistant for TrustBonding questions and analysis.
+
+These are planned directions, not currently available features or guaranteed delivery dates.
+
+## License
+
+ViewPoint's original software and associated documentation are available under the [MIT License](LICENSE). Third-party code, dependencies, fonts, graphics and other materials retain their respective licenses and notices. The ViewPoint name, logo and branding assets are not granted for reuse under the software license. The license does not grant rights to Intuition's trademarks, smart contract source or other third-party materials. Access to the hosted ViewPoint service remains subject to its applicable terms.
 
 ## Disclaimer
 
